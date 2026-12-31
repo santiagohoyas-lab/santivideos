@@ -621,7 +621,17 @@ def _english_variant(query: str) -> str:
     return " ".join(out)
 
 
-_LAST_YOUKU_DEBUG: dict = {}
+def _fix_mojibake(text: str) -> str:
+    """Recupera títulos UTF-8 que llegan decodificados como latin-1 desde el proxy."""
+    if not text or "�" not in text and "Ã" not in text and "\x85" not in text:
+        return text
+    try:
+        repaired = text.encode("latin-1").decode("utf-8")
+        if "�" not in repaired:
+            return repaired
+    except (UnicodeEncodeError, UnicodeDecodeError):
+        pass
+    return text
 
 
 def _youku_video_url(video_id: str) -> str:
@@ -658,7 +668,7 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         return True
 
     def _make_candidate(video_id: str, title: str, snippet: str, thumb, duration) -> Optional[VideoResult]:
-        title = clean_text(title or "")
+        title = _fix_mojibake(clean_text(title or ""))
         if not title or not video_id:
             return None
         video_url = f"https://v.youku.com/v_show/id_{video_id}.html"
@@ -828,9 +838,6 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         items = []
         if isinstance(data, dict):
             page_component_list = data.get("pageComponentList") or []
-            global _LAST_YOUKU_DEBUG
-            _LAST_YOUKU_DEBUG["pcl_type"] = type(page_component_list).__name__
-            _LAST_YOUKU_DEBUG["pcl_len"] = len(page_component_list) if hasattr(page_component_list, "__len__") else 0
             if isinstance(page_component_list, list):
                 for node in page_component_list:
                     common_data = (((node or {}).get("commonData") or {}))
@@ -854,7 +861,6 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                         v2 = val.get(k2)
                         if isinstance(v2, list):
                             items.extend([x for x in v2 if isinstance(x, dict)])
-            _LAST_YOUKU_DEBUG["items_len"] = len(items)
         for item in items:
             title_dto = item.get("titleDTO") or {}
             title = clean_text(title_dto.get("displayName") or item.get("title") or "")
@@ -991,8 +997,6 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 headers={"Accept": "text/plain", "X-Return-Format": "text"},
                 timeout=30,
             )
-            _LAST_YOUKU_DEBUG["jina_api_status"] = r.status_code
-            _LAST_YOUKU_DEBUG["jina_api_len"] = len(r.text)
             if r.status_code != 200:
                 return results, fallback
             raw = r.text.strip()
@@ -1001,10 +1005,8 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 if pos != -1:
                     raw = raw[pos:]
             data = json.loads(raw)
-            _LAST_YOUKU_DEBUG["jina_api_keys"] = list(data.keys())[:8] if isinstance(data, dict) else str(type(data))
             seen: set = set()
             _parse_api_data(data, results, fallback, seen)
-            _LAST_YOUKU_DEBUG["jina_api_parsed"] = len(fallback)
             # Extracción directa de pares videoId/título del JSON crudo (robusta a cambios de estructura).
             if not fallback:
                 pairs = re.findall(
@@ -1028,26 +1030,34 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                         fallback.append(cand)
                         if _is_relevant_video(query, cand.title, cand.snippet):
                             results.append(cand)
-                _LAST_YOUKU_DEBUG["jina_api_regex_parsed"] = len(fallback)
         except Exception as e:
-            _LAST_YOUKU_DEBUG["jina_api_error"] = f"{type(e).__name__}: {e}"
+            logger.warning(f"Fallo API Youku vía lector externo: {e}")
         return results, fallback
 
     def _collect_jina(sq: str) -> tuple[List[VideoResult], List[VideoResult]]:
         """Vía alternativa: lector externo r.jina.ai, que sí puede consultar Youku
         incluso cuando la IP del servidor (Render) está bloqueada por Youku."""
-        # Priorizar la API JSON (muchos más resultados). Solo si falla, usar el HTML.
+        results: List[VideoResult] = []
+        fallback: List[VideoResult] = []
+        # HTML primero (incluye miniaturas y duración), luego API JSON (más resultados).
         try:
-            results, fallback = _collect_jina_api(sq)
-            if fallback:
-                return results, fallback
-        except Exception as e:
-            logger.warning(f"Fallo API Youku vía lector externo: {e}")
-        try:
-            return _collect_jina_html(sq)
+            r_html, f_html = _collect_jina_html(sq)
+            results.extend(r_html)
+            fallback.extend(f_html)
         except Exception as e:
             logger.warning(f"Fallo HTML Youku vía lector externo: {e}")
-            return [], []
+        try:
+            r_api, f_api = _collect_jina_api(sq)
+            seen = {c.url for c in fallback}
+            for c in f_api:
+                if c.url not in seen:
+                    seen.add(c.url)
+                    fallback.append(c)
+                    if _is_relevant_video(query, c.title, c.snippet):
+                        results.append(c)
+        except Exception as e:
+            logger.warning(f"Fallo API Youku vía lector externo: {e}")
+        return results, fallback
 
     # Ejecutar SSR, API y lector externo en paralelo para reducir tiempo total de espera.
     ssr_results, ssr_fallback, ssr_has_more = [], [], False
@@ -1080,27 +1090,10 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         if not ssr_results and not ssr_fallback:
             jina_results, jina_fallback = _collect_jina(base)
 
-    global _LAST_YOUKU_DEBUG
-    _LAST_YOUKU_DEBUG = {
-        "query": query,
-        "ssr": len(ssr_results), "ssr_f": len(ssr_fallback),
-        "api": len(api_results), "api_f": len(api_fallback),
-        "jina": len(jina_results), "jina_f": len(jina_fallback),
-        "jina_api_status": _LAST_YOUKU_DEBUG.get("jina_api_status"),
-        "jina_api_len": _LAST_YOUKU_DEBUG.get("jina_api_len"),
-        "jina_api_keys": _LAST_YOUKU_DEBUG.get("jina_api_keys"),
-        "jina_api_parsed": _LAST_YOUKU_DEBUG.get("jina_api_parsed"),
-        "jina_api_sample": _LAST_YOUKU_DEBUG.get("jina_api_sample"),
-        "pcl_type": _LAST_YOUKU_DEBUG.get("pcl_type"),
-        "pcl_len": _LAST_YOUKU_DEBUG.get("pcl_len"),
-        "items_len": _LAST_YOUKU_DEBUG.get("items_len"),
-        "jina_api_error": _LAST_YOUKU_DEBUG.get("jina_api_error"),
-    }
-
     # Acumular todos los candidatos únicos, priorizando SSR y lector externo (más completos).
     all_candidates: List[VideoResult] = []
     seen_urls: set = set()
-    for cand in (jina_results + jina_fallback + ssr_results + ssr_fallback + api_results + api_fallback):
+    for cand in (ssr_results + ssr_fallback + jina_results + jina_fallback + api_results + api_fallback):
         if cand.url in seen_urls:
             continue
         seen_urls.add(cand.url)
@@ -1129,43 +1122,6 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
             if len(final) >= limit:
                 break
     return final, has_more
-
-
-@app.get("/api/debug_youku")
-def debug_youku(query: str = Query(..., min_length=2)):
-    """Diagnóstico temporal para comprobar las fuentes de Youku en producción."""
-    import traceback
-    info = {}
-    for name, fn in [
-        ("raw", lambda: _test_ssr(query)),
-    ]:
-        try:
-            info[name] = fn()
-        except Exception as e:
-            info[name] = {"error": str(e), "trace": traceback.format_exc()[-400:]}
-    try:
-        res, more = search_youku(query, limit=50)
-        info["final_count"] = len(res)
-        info["final_titles"] = [v.title[:60] for v in res[:20]]
-        info["sources"] = dict(_LAST_YOUKU_DEBUG)
-    except Exception as e:
-        info["final_error"] = str(e)
-    return info
-
-
-def _test_ssr(query: str):
-    """Prueba directa de r.jina.ai API y HTML."""
-    out = {}
-    for label, url, fmt in [
-        ("api", f"https://r.jina.ai/https://search.youku.com/api/search?keyword={urllib.parse.quote(query)}&pg=1&ob=1", "text"),
-        ("html", f"https://r.jina.ai/https://so.youku.com/search/q_{urllib.parse.quote(query)}", "markdown"),
-    ]:
-        try:
-            r = requests.get(url, headers={"Accept": "text/plain", "X-Return-Format": fmt}, timeout=18)
-            out[label] = {"status": r.status_code, "len": len(r.text), "head": r.text[:200]}
-        except Exception as e:
-            out[label] = {"error": str(e)}
-    return out
 
 
 @app.get("/api/search", response_model=MagicSearchResponse)
