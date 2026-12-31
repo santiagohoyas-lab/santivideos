@@ -998,6 +998,8 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                     raw = raw[pos:]
             data = json.loads(raw)
             _LAST_YOUKU_DEBUG["jina_api_keys"] = list(data.keys())[:8] if isinstance(data, dict) else str(type(data))
+            sample = re.findall(r'"(?:videoId|displayName|title)"\s*:\s*"([^"]{1,80})"', raw)
+            _LAST_YOUKU_DEBUG["jina_api_sample"] = sample[:12]
             seen: set = set()
             _parse_api_data(data, results, fallback, seen)
             _LAST_YOUKU_DEBUG["jina_api_parsed"] = len(fallback)
@@ -1062,6 +1064,7 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         "jina_api_len": _LAST_YOUKU_DEBUG.get("jina_api_len"),
         "jina_api_keys": _LAST_YOUKU_DEBUG.get("jina_api_keys"),
         "jina_api_parsed": _LAST_YOUKU_DEBUG.get("jina_api_parsed"),
+        "jina_api_sample": _LAST_YOUKU_DEBUG.get("jina_api_sample"),
         "jina_api_error": _LAST_YOUKU_DEBUG.get("jina_api_error"),
     }
 
