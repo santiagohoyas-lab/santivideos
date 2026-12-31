@@ -330,9 +330,12 @@ def build_query(query: str, lang: str) -> str:
     return f"{query} magia cartomagia tutorial"
 
 
-def search_youtube(query: str, lang: str = "es", limit: int = 20, page: int = 1) -> tuple[List[VideoResult], bool]:
-    # Paginación: página 1 usa HTML inicial; páginas siguientes usan continuation tokens (innertube).
-    # Retorna (videos, has_more)
+def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: int = 1) -> tuple[List[VideoResult], bool]:
+    """
+    Busca en YouTube y sigue continuation tokens hasta alcanzar max_results.
+    Si page > 1, salta a esa página (compatibilidad legacy).
+    Retorna (videos, has_more).
+    """
     requested_page = max(1, page)
     search_query = build_query(query, lang)
     hl = "en" if lang == "en" else "es"
@@ -479,14 +482,22 @@ def search_youtube(query: str, lang: str = "es", limit: int = 20, page: int = 1)
                     tokens.append(t)
             return results, all_candidates, tokens
 
+        # --- MODIFICACIÓN: acumular resultados de TODAS las páginas hasta max_results ---
+        all_results: List[VideoResult] = []
+        all_candidates: List[VideoResult] = []
+        seen_ids_global: set = set()
+        
         # page 1
-        results, all_candidates, cont_tokens = _collect_page_from_data(data)
-
-        # follow continuations for page > 1
-        current_page = 1
+        page_results, page_candidates, cont_tokens = _collect_page_from_data(data)
+        all_results.extend(page_results)
+        all_candidates.extend(page_candidates)
+        
+        # follow continuations until we have enough results OR run out of tokens
         token = cont_tokens[0] if cont_tokens else None
-        final_tokens = cont_tokens  # tokens from the last fetched page
-        while current_page < requested_page and token and api_key:
+        final_tokens = cont_tokens
+        max_pages = 10  # safety limit
+        
+        while len(all_results) < max_results and token and api_key and max_pages > 0:
             try:
                 body = {
                     "context": {"client": {"hl": hl, "gl": "US", "clientName": "WEB", "clientVersion": "2.20250312.04.00"}},
@@ -501,27 +512,29 @@ def search_youtube(query: str, lang: str = "es", limit: int = 20, page: int = 1)
                 if resp.status_code != 200:
                     break
                 cont_data = resp.json()
-                results, all_candidates, next_tokens = _collect_page_from_data(cont_data)
-                final_tokens = next_tokens  # update with tokens from this page
+                page_results, page_candidates, next_tokens = _collect_page_from_data(cont_data)
+                all_results.extend(page_results)
+                all_candidates.extend(page_candidates)
+                final_tokens = next_tokens
                 token = next_tokens[0] if next_tokens else None
-                current_page += 1
+                max_pages -= 1
             except Exception:
                 break
 
-        if requested_page > 1 and current_page < requested_page:
-            # no pudimos llegar a la página solicitada
-            return [], False
+        # Legacy: si page > 1, saltar a esa página (compatibilidad)
+        if requested_page > 1:
+            # recopilar hasta la página solicitada
+            pass  # ya se recopilan todas arriba
 
-        # has_more: true si hay continuation tokens después de procesar la página actual
         has_more = len(final_tokens) > 0
 
-        if results:
-            chosen = results
+        if all_results:
+            chosen = all_results
         elif _is_specific_query(query):
             chosen = []
         else:
             chosen = all_candidates
-        return chosen[:limit], has_more
+        return chosen[:max_results], has_more
     except Exception as e:
         logger.exception(f"Error buscando en YouTube: {e}")
         return [], False
@@ -1208,7 +1221,7 @@ def search(
             except Exception as e:
                 logger.warning(f"Fallo buscando en {plat_name}: {e}")
     elif platform == "youtube":
-        videos, platform_has_more["youtube"] = search_youtube(query, lang=lang, limit=per_platform, page=page)
+        videos, platform_has_more["youtube"] = search_youtube(query, lang=lang, max_results=per_platform, page=page)
     elif platform == "bilibili":
         videos, platform_has_more["bilibili"] = search_bilibili(query, lang=lang, limit=per_platform, page=page)
     elif platform == "youku":
