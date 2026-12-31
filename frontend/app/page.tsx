@@ -120,9 +120,25 @@ export default function Home() {
     setContextMenu({ visible: true, x: e.clientX, y: e.clientY, video });
   };
 
-  const copyVideoUrl = () => {
-    if (contextMenu.video) {
-      navigator.clipboard.writeText(contextMenu.video.url);
+  const copyVideoUrl = async () => {
+    if (!contextMenu.video) return;
+    try {
+      await navigator.clipboard.writeText(contextMenu.video.url);
+      // Opcional: feedback visual (toast) - por ahora solo cerramos
+    } catch (err) {
+      console.error('Error copiando al portapapeles:', err);
+      // Fallback: crear un input temporal y usar execCommand (deprecated pero funciona en HTTP)
+      try {
+        const input = document.createElement('input');
+        input.value = contextMenu.video.url;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      } catch (e) {
+        console.error('Fallback también falló:', e);
+      }
+    } finally {
       setContextMenu({ visible: false, x: 0, y: 0, video: null });
     }
   };

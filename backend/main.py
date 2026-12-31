@@ -278,30 +278,23 @@ def _is_relevant_video(query: str, title: str, snippet: str = "") -> bool:
         
         # 1. Nombre completo contiguo (ej: "luis olmedo", "juan tamariz")
         name_phrase = " ".join(query_tokens)
-        has_full_name = name_phrase in title_lower
         
-        # 2. Patrones de autoría: "luis olmedo -", "by luis olmedo", "de luis olmedo", 
-        #    "con luis olmedo", "luis olmedo:", "luis olmedo |", "luis olmedo演绎", etc.
-        authorship_patterns = [
-            f"{name_phrase} -", f"{name_phrase}:", f"{name_phrase} |",
-            f"{name_phrase}–", f"{name_phrase}—",  # dashes en dash / em dash
-            f"by {name_phrase}", f"de {name_phrase}", f"con {name_phrase}",
-            f"por {name_phrase}", f"feat {name_phrase}", f"ft {name_phrase}",
-            f"{name_phrase}演绎", f"{name_phrase}表演", f"{name_phrase}教学",
-            f"{name_phrase}讲解", f"{name_phrase}现场", f"{name_phrase}直播",
-        ]
-        has_authorship = any(p in title_lower for p in authorship_patterns)
+        # Función para verificar que el nombre aparece como AUTOR (no substring de otro nombre)
+        # Requiere: precedido por separador claro ( -, |, :, (, [, {, "by ", "de ", "con ", etc.)
+        # NO coincide si es precedido solo por espacio (parte de nombre compuesto: "josé luis olmedo")
+        # NO coincide al inicio sin separador (eso lo maneja starts_with_name_and_sep)
+        import re
+        # name_as_word: precedido por separadores de título/autor
+        name_pattern = r'([\-\–\—\(\[\{\|:]|by\s+|de\s+|con\s+|por\s+|feat\s+|ft\s+)' + re.escape(name_phrase) + r'(?=[\s\-\–\—\)\]\}\|\:,\.\)]|$)'
+        has_full_name = bool(re.search(name_pattern, title_lower))
         
-        # 3. Nombre al inicio del título CON separador claro ( -, :, |, –, — )
-        #    "Luis Olmedo - Los 4 Ases" ✓, "Luis Olmedo: Tutorial" ✓
-        #    "Luis Olmedo habla de..." ✗ (no es separador de título)
-        starts_with_name_and_sep = False
-        if title_lower.startswith(name_phrase):
-            rest = title_lower[len(name_phrase):].lstrip()
-            if rest.startswith(("-", ":", "|", "–", "—")):
-                starts_with_name_and_sep = True
+        # 2. Nombre al inicio del título CON separador claro ( -, :, |, –, — )
+        #    "Luis Olmedo - ..." ✓, "Luis Olmedo: ..." ✓
+        #    "Luis Olmedo habla..." ✗, "Luis Olmedo Jr -" ✗ (Jr es parte del nombre)
+        starts_with_name_and_sep = bool(re.match(r'^' + re.escape(name_phrase) + r'\s*[-:|–—]', title_lower))
         
-        name_as_author = has_full_name and (has_authorship or starts_with_name_and_sep)
+        # Si tiene prefijo de autoría (by/de/con/por/feat/ft) O empieza título con separador -> es autor
+        name_as_author = has_full_name or starts_with_name_and_sep
         
         if name_as_author:
             # El nombre aparece como autor/protagonista -> relevante
