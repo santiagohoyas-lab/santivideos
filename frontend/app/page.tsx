@@ -190,7 +190,9 @@ export default function Home() {
                 key={opt.value}
                 onClick={() => {
                   setPlatform(opt.value);
-                  if (query.trim()) handleSearch();
+                  if (query.trim()) {
+                    fetchResults(query, opt.value);
+                  }
                 }}
                 className="px-4 py-1.5 text-sm rounded-full transition-colors"
                 style={{
