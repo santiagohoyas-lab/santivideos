@@ -494,7 +494,7 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
         # follow continuations until we have enough results OR run out of tokens
         token = cont_tokens[0] if cont_tokens else None
         final_tokens = cont_tokens
-        max_pages = 10  # safety limit
+        max_pages = 2  # limit to 2 continuation pages (3 pages total) to fit Render 30s timeout
         
         while len(all_results) < max_results and token and api_key and max_pages > 0:
             try:
@@ -506,18 +506,21 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
                     f"https://www.youtube.com/youtubei/v1/search?key={api_key}",
                     headers={**headers, "Content-Type": "application/json"},
                     json=body,
-                    timeout=12,
+                    timeout=5,  # reduced from 12s to fit Render 30s total limit
                 )
                 if resp.status_code != 200:
+                    logger.warning(f"YouTube continuation returned {resp.status_code}")
                     break
                 cont_data = resp.json()
                 page_results, page_candidates, next_tokens = _collect_page_from_data(cont_data, seen_ids_global)
+                logger.info(f"YouTube continuation page: {len(page_results)} new relevant results, total={len(all_results)+len(page_results)}")
                 all_results.extend(page_results)
                 all_candidates.extend(page_candidates)
                 final_tokens = next_tokens
                 token = next_tokens[0] if next_tokens else None
                 max_pages -= 1
-            except Exception:
+            except Exception as e:
+                logger.warning(f"YouTube continuation error: {e}")
                 break
 
         # Legacy: si page > 1, saltar a esa página (compatibilidad)
