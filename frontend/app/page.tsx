@@ -87,9 +87,11 @@ export default function Home() {
   const [requestId, setRequestId] = useState(0);
   const [activeVideo, setActiveVideo] = useState<VideoResult | null>(null);
   const [origin, setOrigin] = useState('');
+  const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
     setOrigin(window.location.origin);
+    setIsMobile(/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent));
   }, []);
 
   // Cerrar el reproductor con Escape y evitar scroll de fondo mientras está abierto
@@ -415,10 +417,10 @@ export default function Home() {
               </button>
             </div>
 
-            {activeVideo.platform === 'Youku' ? (
-              // Youku: abrir directamente en nueva pestaña (embed no fiable en Brave/iOS)
+            {activeVideo.platform === 'Youku' && isMobile ? (
+              // Youku en móvil: abrir directamente en nueva pestaña (embed no fiable en Brave/iOS)
               <div className="aspect-video w-full flex flex-col items-center justify-center gap-3 bg-[#121212] text-[#aaa] text-sm px-6 text-center">
-                <p>Los vídeos de Youku se abren en la plataforma original.</p>
+                <p>Los vídeos de Youku se abren en la plataforma original en móvil.</p>
                 <a
                   href={activeVideo.url}
                   target="_blank"
@@ -456,7 +458,7 @@ export default function Home() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[#aaa]">
               <span>
-                {activeVideo.platform === 'Youku'
+                {activeVideo.platform === 'Youku' && isMobile
                   ? 'El vídeo se ha abierto en Youku.'
                   : embedUrl
                   ? 'Si el vídeo no carga o pide verificación, ábrelo en la plataforma.'
