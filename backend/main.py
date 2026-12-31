@@ -1094,12 +1094,18 @@ def debug_youku(query: str = Query(..., min_length=2)):
     import traceback
     info = {}
     for name, fn in [
-        ("ssr", lambda: _test_ssr(query)),
+        ("raw", lambda: _test_ssr(query)),
     ]:
         try:
             info[name] = fn()
         except Exception as e:
             info[name] = {"error": str(e), "trace": traceback.format_exc()[-400:]}
+    try:
+        res, more = search_youku(query, limit=50)
+        info["final_count"] = len(res)
+        info["final_titles"] = [v.title[:60] for v in res[:20]]
+    except Exception as e:
+        info["final_error"] = str(e)
     return info
 
 
