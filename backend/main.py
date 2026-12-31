@@ -1002,11 +1002,33 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                     raw = raw[pos:]
             data = json.loads(raw)
             _LAST_YOUKU_DEBUG["jina_api_keys"] = list(data.keys())[:8] if isinstance(data, dict) else str(type(data))
-            sample = re.findall(r'"(?:videoId|displayName|title)"\s*:\s*"([^"]{1,80})"', raw)
-            _LAST_YOUKU_DEBUG["jina_api_sample"] = sample[:12]
             seen: set = set()
             _parse_api_data(data, results, fallback, seen)
             _LAST_YOUKU_DEBUG["jina_api_parsed"] = len(fallback)
+            # Extracción directa de pares videoId/título del JSON crudo (robusta a cambios de estructura).
+            if not fallback:
+                pairs = re.findall(
+                    r'"videoId"\s*:\s*"([A-Za-z0-9=+/]{10,})"(.{0,800}?)"displayName"\s*:\s*"([^"]{2,200})"',
+                    raw,
+                    re.S,
+                )
+                for vid, between, title in pairs:
+                    if not _is_valid_youku_vid(vid):
+                        continue
+                    url = f"https://v.youku.com/v_show/id_{vid}.html"
+                    if url in seen:
+                        continue
+                    seen.add(url)
+                    thumb_m = re.search(r'"(?:vThumbUrl|thumbUrl|coverUrl)"\s*:\s*"(https?:[^"]+|//[^"]+)"', between)
+                    thumb = thumb_m.group(1) if thumb_m else None
+                    if isinstance(thumb, str) and thumb.startswith("//"):
+                        thumb = "https:" + thumb
+                    cand = _make_candidate(vid, title, "Video en Youku", thumb, None)
+                    if cand:
+                        fallback.append(cand)
+                        if _is_relevant_video(query, cand.title, cand.snippet):
+                            results.append(cand)
+                _LAST_YOUKU_DEBUG["jina_api_regex_parsed"] = len(fallback)
         except Exception as e:
             _LAST_YOUKU_DEBUG["jina_api_error"] = f"{type(e).__name__}: {e}"
         return results, fallback
