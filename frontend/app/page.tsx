@@ -262,7 +262,7 @@ export default function Home() {
         <div className="flex items-center justify-between px-4 md:px-6 h-14">
           <a href="#" className="flex items-center gap-2 text-white">
             <span className="text-2xl font-extrabold tracking-tight text-red-500">
-              MagicSearch
+              Santivideos
             </span>
             <span className="text-xs text-[#aaa]">| Magia & Cartomagia</span>
           </a>

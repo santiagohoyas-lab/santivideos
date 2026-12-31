@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "MagicSearch | Magia & Cartomagia",
+  title: "Santivideos | Magia & Cartomagia",
   description: "Buscador de tutoriales de magia y cartomagia en YouTube, Bilibili y Youku",
 };
 
