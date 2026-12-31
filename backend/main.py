@@ -1069,6 +1069,9 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         "jina_api_keys": _LAST_YOUKU_DEBUG.get("jina_api_keys"),
         "jina_api_parsed": _LAST_YOUKU_DEBUG.get("jina_api_parsed"),
         "jina_api_sample": _LAST_YOUKU_DEBUG.get("jina_api_sample"),
+        "pcl_type": _LAST_YOUKU_DEBUG.get("pcl_type"),
+        "pcl_len": _LAST_YOUKU_DEBUG.get("pcl_len"),
+        "items_len": _LAST_YOUKU_DEBUG.get("items_len"),
         "jina_api_error": _LAST_YOUKU_DEBUG.get("jina_api_error"),
     }
 
