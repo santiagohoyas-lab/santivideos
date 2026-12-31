@@ -143,7 +143,15 @@ def _is_relevant_video(query: str, title: str, snippet: str = "") -> bool:
         "mezcla", "shuffle", "baraja", "deck", "forzaje", "force",
         "falso", "false", "corte", "cut", "cambio", "change",
         "desaparicion", "desaparición", "vanish", "aparicion", "aparición", "appearance",
-        "technique", "truco", "técnica", "tecnica", "explained", "explanation",
+        "technique", "truco", "trucos", "técnica", "tecnica", "explained", "explanation",
+        # Términos españoles de magia adicionales (nombres de rutinas clásicas, etc.)
+        "ases", "four aces", "4 ases", "oil and water", "agua y aceite", "agua y aceites",
+        "engañanos", "engáñanos", "fool us", "penn y teller", "penn and teller",
+        "ilusionismo", "magia cerca", "magia de cerca", "cartomago",
+        "matriz", "matrix", "transpo", "transposición", "transposicion",
+        "producción", "produccion", "aparición", "aparicion", "desaparición", "desaparicion",
+        "cambio de carta", "cambio color", "color change", "double lift", "doble lift",
+        "false shuffle", "falso shuffle", "falsa mezcla", "control de carta", "control carta",
         # Términos chinos de magia/cartomagia (Bilibili/Youku)
         "强制牌", "换牌", "假切", "洗牌", "控牌", "底控", "顶控", "偷牌", "换张",
         "翻牌", "双翻", "多重翻", "翻转", "迁移", "穿越", "消失", "出现", "变色",
@@ -262,15 +270,22 @@ def _is_relevant_video(query: str, title: str, snippet: str = "") -> bool:
         return False
 
     # Para búsquedas específicas (nombres propios), exige contexto de magia.
-    # Las señales débiles (entrevista, presentación, etc.) SOLO cuentan si hay
-    # al menos una señal fuerte de magia presente.
+    # PERO si el nombre completo aparece en el título, lo consideramos relevante
+    # porque el nombre del mago ya implica contexto de magia.
     if _is_specific_query(query):
-        has_core_magic = any(s in haystack for s in core_magic_signals)
-        # has_weak_magic = any(s in haystack for s in weak_magic_signals)  # no usado directamente
-        # Señales débiles (entrevista, conferencia, etc.) NO bastan por sí solas.
-        # Solo pasan si ADEMÁS hay al menos una señal fuerte de magia.
-        if not has_core_magic:
-            return False
+        # Comprobar si los tokens del nombre aparecen en el título (ordenados o no)
+        query_tokens = [t for t in _tokenize(query) if t not in GENERIC_TOKENS]
+        title_tokens = set(_tokenize(title))
+        name_in_title = all(t in title_tokens for t in query_tokens)
+        
+        if name_in_title:
+            # El nombre del mago está en el título -> relevante
+            pass
+        else:
+            # El nombre NO está en el título -> exigir señal de magia fuerte
+            has_core_magic = any(s in haystack for s in core_magic_signals)
+            if not has_core_magic:
+                return False
 
     return True
 
