@@ -980,22 +980,29 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         """API JSON de Youku a través del lector externo (devuelve más resultados que el HTML)."""
         results: List[VideoResult] = []
         fallback: List[VideoResult] = []
-        target = f"https://search.youku.com/api/search?keyword={urllib.parse.quote(sq)}&pg={page}&ob=1"
-        r = requests.get(
-            f"https://r.jina.ai/{target}",
-            headers={"Accept": "text/plain", "X-Return-Format": "text"},
-            timeout=30,
-        )
-        if r.status_code != 200:
-            return results, fallback
-        raw = r.text.strip()
-        if not raw.startswith("{"):
-            pos = raw.find("{")
-            if pos != -1:
-                raw = raw[pos:]
-        data = json.loads(raw)
-        seen: set = set()
-        _parse_api_data(data, results, fallback, seen)
+        try:
+            target = f"https://search.youku.com/api/search?keyword={urllib.parse.quote(sq)}&pg={page}&ob=1"
+            r = requests.get(
+                f"https://r.jina.ai/{target}",
+                headers={"Accept": "text/plain", "X-Return-Format": "text"},
+                timeout=30,
+            )
+            _LAST_YOUKU_DEBUG["jina_api_status"] = r.status_code
+            _LAST_YOUKU_DEBUG["jina_api_len"] = len(r.text)
+            if r.status_code != 200:
+                return results, fallback
+            raw = r.text.strip()
+            if not raw.startswith("{"):
+                pos = raw.find("{")
+                if pos != -1:
+                    raw = raw[pos:]
+            data = json.loads(raw)
+            _LAST_YOUKU_DEBUG["jina_api_keys"] = list(data.keys())[:8] if isinstance(data, dict) else str(type(data))
+            seen: set = set()
+            _parse_api_data(data, results, fallback, seen)
+            _LAST_YOUKU_DEBUG["jina_api_parsed"] = len(fallback)
+        except Exception as e:
+            _LAST_YOUKU_DEBUG["jina_api_error"] = f"{type(e).__name__}: {e}"
         return results, fallback
 
     def _collect_jina(sq: str) -> tuple[List[VideoResult], List[VideoResult]]:
@@ -1051,6 +1058,11 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         "ssr": len(ssr_results), "ssr_f": len(ssr_fallback),
         "api": len(api_results), "api_f": len(api_fallback),
         "jina": len(jina_results), "jina_f": len(jina_fallback),
+        "jina_api_status": _LAST_YOUKU_DEBUG.get("jina_api_status"),
+        "jina_api_len": _LAST_YOUKU_DEBUG.get("jina_api_len"),
+        "jina_api_keys": _LAST_YOUKU_DEBUG.get("jina_api_keys"),
+        "jina_api_parsed": _LAST_YOUKU_DEBUG.get("jina_api_parsed"),
+        "jina_api_error": _LAST_YOUKU_DEBUG.get("jina_api_error"),
     }
 
     # Acumular todos los candidatos únicos, priorizando SSR y lector externo (más completos).
