@@ -820,6 +820,83 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 continue
         return results, fallback_candidates, has_more
 
+    def _parse_api_data(data, out_r: List[VideoResult], out_f: List[VideoResult], local_seen: set) -> bool:
+        """Extrae resultados de la respuesta JSON de la API de Youku. Devuelve si hay más páginas."""
+        items = []
+        if isinstance(data, dict):
+            page_component_list = data.get("pageComponentList") or []
+            if isinstance(page_component_list, list):
+                for node in page_component_list:
+                    common_data = (((node or {}).get("commonData") or {}))
+                    comps = common_data.get("showComponentList") or []
+                    if isinstance(comps, list):
+                        for comp in comps:
+                            comp_data = (comp or {}).get("data") or {}
+                            if isinstance(comp_data, dict):
+                                if comp_data.get("titleDTO") or comp_data.get("videoId"):
+                                    items.append(comp_data)
+                                for maybe_list_key in ("list", "videoList", "items"):
+                                    ml = comp_data.get(maybe_list_key)
+                                    if isinstance(ml, list):
+                                        items.extend([x for x in ml if isinstance(x, dict)])
+            for key in ("data", "videos", "items", "list"):
+                val = data.get(key)
+                if isinstance(val, list):
+                    items.extend([x for x in val if isinstance(x, dict)])
+                elif isinstance(val, dict):
+                    for k2 in ("list", "videos", "items", "data"):
+                        v2 = val.get(k2)
+                        if isinstance(v2, list):
+                            items.extend([x for x in v2 if isinstance(x, dict)])
+        for item in items:
+            title_dto = item.get("titleDTO") or {}
+            title = clean_text(title_dto.get("displayName") or item.get("title") or "")
+            if not title:
+                continue
+            video_id = item.get("videoId") or item.get("id") or ""
+            if not video_id or not _is_valid_youku_vid(video_id):
+                continue
+            video_url = f"https://v.youku.com/v_show/id_{video_id}.html"
+            if video_url in local_seen:
+                continue
+            local_seen.add(video_url)
+            thumb = None
+            poster = item.get("posterDTO") or {}
+            if isinstance(poster, dict):
+                thumb = poster.get("vThumbUrl") or poster.get("thumbUrl")
+            if not thumb:
+                thumb = item.get("img") or item.get("thumbUrl")
+            if isinstance(thumb, str) and thumb.startswith("//"):
+                thumb = "https:" + thumb
+            duration = None
+            seconds = item.get("seconds")
+            if isinstance(seconds, (int, float)) and seconds > 0:
+                mins = int(seconds // 60); secs = int(seconds % 60)
+                duration = f"{mins}:{secs:02d}"
+            elif isinstance(item.get("duration"), str):
+                duration = item.get("duration")
+            snippet_parts = []
+            for key in ("subTitle", "summary", "updateNotice"):
+                val = item.get(key)
+                if isinstance(val, str) and clean_text(val):
+                    snippet_parts.append(clean_text(val))
+            snippet = " · ".join(snippet_parts) if snippet_parts else "Video en Youku"
+            cand = VideoResult(title=title, url=video_url, snippet=snippet, platform="Youku", thumbnail=thumb if isinstance(thumb, str) and thumb.startswith("http") else None, duration=_norm_duration(duration))
+            out_f.append(cand)
+            if _is_relevant_video(query, title, snippet):
+                out_r.append(cand)
+        has_more = False
+        if isinstance(data, dict):
+            pager = data.get("pager") or data.get("page")
+            if isinstance(pager, dict):
+                cur = pager.get("curPage") or pager.get("page") or page
+                total = pager.get("totalPage") or pager.get("pages") or pager.get("totalPages")
+                if cur and total and int(cur) < int(total):
+                    has_more = True
+            elif data.get("more") is True or data.get("isEnd") == 0:
+                has_more = True
+        return has_more
+
     def _collect_api():
         out_r: List[VideoResult] = []
         out_f: List[VideoResult] = []
@@ -842,77 +919,8 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 if r.status_code != 200:
                     continue
                 data = r.json()
-                items = []
-                if isinstance(data, dict):
-                    page_component_list = data.get("pageComponentList") or []
-                    if isinstance(page_component_list, list):
-                        for node in page_component_list:
-                            common_data = (((node or {}).get("commonData") or {}))
-                            comps = common_data.get("showComponentList") or []
-                            if isinstance(comps, list):
-                                for comp in comps:
-                                    comp_data = (comp or {}).get("data") or {}
-                                    if isinstance(comp_data, dict):
-                                        if comp_data.get("titleDTO") or comp_data.get("videoId"):
-                                            items.append(comp_data)
-                                        for maybe_list_key in ("list", "videoList", "items"):
-                                            ml = comp_data.get(maybe_list_key)
-                                            if isinstance(ml, list):
-                                                items.extend([x for x in ml if isinstance(x, dict)])
-                    for key in ("data", "videos", "items", "list"):
-                        val = data.get(key)
-                        if isinstance(val, list):
-                            items.extend([x for x in val if isinstance(x, dict)])
-                        elif isinstance(val, dict):
-                            for k2 in ("list", "videos", "items", "data"):
-                                v2 = val.get(k2)
-                                if isinstance(v2, list):
-                                    items.extend([x for x in v2 if isinstance(x, dict)])
-                for item in items:
-                    title_dto = item.get("titleDTO") or {}
-                    title = clean_text(title_dto.get("displayName") or item.get("title") or "")
-                    if not title:
-                        continue
-                    video_id = item.get("videoId") or item.get("id") or ""
-                    if not video_id:
-                        continue
-                    video_url = f"https://v.youku.com/v_show/id_{video_id}.html"
-                    if video_url in local_seen:
-                        continue
-                    local_seen.add(video_url)
-                    thumb = None
-                    poster = item.get("posterDTO") or {}
-                    if isinstance(poster, dict):
-                        thumb = poster.get("vThumbUrl") or poster.get("thumbUrl")
-                    if not thumb:
-                        thumb = item.get("img") or item.get("thumbUrl")
-                    if isinstance(thumb, str) and thumb.startswith("//"):
-                        thumb = "https:" + thumb
-                    duration = None
-                    seconds = item.get("seconds")
-                    if isinstance(seconds, (int, float)) and seconds > 0:
-                        mins = int(seconds // 60); secs = int(seconds % 60)
-                        duration = f"{mins}:{secs:02d}"
-                    elif isinstance(item.get("duration"), str):
-                        duration = item.get("duration")
-                    snippet_parts = []
-                    for key in ("subTitle", "summary", "updateNotice"):
-                        val = item.get(key)
-                        if isinstance(val, str) and clean_text(val):
-                            snippet_parts.append(clean_text(val))
-                    snippet = " · ".join(snippet_parts) if snippet_parts else "Video en Youku"
-                    cand = VideoResult(title=title, url=video_url, snippet=snippet, platform="Youku", thumbnail=thumb if isinstance(thumb, str) and thumb.startswith("http") else None, duration=_norm_duration(duration))
-                    out_f.append(cand)
-                    if _is_relevant_video(query, title, snippet):
-                        out_r.append(cand)
-                # Check API response for pagination
-                if isinstance(data, dict):
-                    pager = data.get("pager") or data.get("page")
-                    if isinstance(pager, dict):
-                        cur = pager.get("curPage") or pager.get("page") or page
-                        total = pager.get("totalPage") or pager.get("pages") or pager.get("totalPages")
-                        if cur and total and int(cur) < int(total):
-                            api_has_more = True
+                if _parse_api_data(data, out_r, out_f, local_seen):
+                    api_has_more = True
                 if out_r or out_f:
                     break
             except Exception:
@@ -967,7 +975,37 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                         if _is_relevant_video(query, cand.title, cand.snippet):
                             results.append(cand)
         except Exception as e:
-            logger.warning(f"Fallobuscando Youku vía lector externo: {e}")
+            logger.warning(f"Fallo buscando Youku vía lector externo: {e}")
+
+        # Segunda vía: API JSON de Youku a través del lector externo (devuelve más resultados que el HTML).
+        try:
+            target = f"https://search.youku.com/api/search?keyword={urllib.parse.quote(sq)}&pg={page}&ob=1"
+            r = requests.get(
+                f"https://r.jina.ai/{target}",
+                headers={"Accept": "text/plain", "X-Return-Format": "text"},
+                timeout=25,
+            )
+            if r.status_code == 200:
+                raw = r.text.strip()
+                # A veces el lector añade un encabezado "Title: ..."; recortar hasta la primera llave
+                if not raw.startswith("{"):
+                    pos = raw.find("{")
+                    if pos != -1:
+                        raw = raw[pos:]
+                data = json.loads(raw)
+                seen = {c.url for c in fallback}
+                api_r: List[VideoResult] = []
+                api_f: List[VideoResult] = []
+                _parse_api_data(data, api_r, api_f, seen)
+                for c in api_f:
+                    if c.url not in seen:
+                        seen.add(c.url)
+                        fallback.append(c)
+                for c in api_r:
+                    if c.url not in {x.url for x in results}:
+                        results.append(c)
+        except Exception as e:
+            logger.warning(f"Fallo API Youku vía lector externo: {e}")
         return results, fallback
 
     # Ejecutar SSR, API y lector externo en paralelo para reducir tiempo total de espera.
