@@ -345,7 +345,7 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
         "Accept-Language": "en-US,en;q=0.9" if lang == "en" else "es-ES,es;q=0.9,en;q=0.8",
     }
     try:
-        r = requests.get(url, headers=headers, timeout=12)
+        r = requests.get(url, headers=headers, timeout=8)
         r.raise_for_status()
         match = re.search(r"var ytInitialData = (\{.*?\});</script>", r.text)
         if not match:
@@ -357,6 +357,8 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
         data = json.loads(match.group(1))
         api_key_m = re.search(r'"INNERTUBE_API_KEY":"([^"]+)"', r.text)
         api_key = api_key_m.group(1) if api_key_m else None
+        if not api_key:
+            logger.warning("No se pudo extraer INNERTUBE_API_KEY de YouTube")
 
         def _find_key(obj, key):
             out = []
@@ -473,12 +475,18 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
             _parse_video_renderers(renderers, results, all_candidates, seen_ids)
             # shorts
             _parse_shorts(data_obj, results, all_candidates, seen_ids)
-            # continuation tokens
+            # continuation tokens - search multiple locations
             tokens = []
             for c in _find_key(data_obj, "continuationCommand"):
                 t = c.get("token")
                 if t and isinstance(t, str):
                     tokens.append(t)
+            # fallback: also check "continuations" arrays
+            for c in _find_key(data_obj, "continuations"):
+                for item in c if isinstance(c, list) else [c]:
+                    t = item.get("continuationCommand", {}).get("token") or item.get("token")
+                    if t and isinstance(t, str):
+                        tokens.append(t)
             return results, all_candidates, tokens
 
         # --- MODIFICACIÓN: acumular resultados de TODAS las páginas hasta max_results ---
