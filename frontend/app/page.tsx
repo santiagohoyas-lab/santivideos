@@ -195,9 +195,9 @@ export default function Home() {
   };
 
   const embedUrl = activeVideo ? getEmbedUrl(activeVideo, origin) : null;
-  // YouTube necesita el Referer del sitio; Bilibili/Youku funcionan mejor sin referer
+  // YouTube y Bilibili necesitan el Referer/origin del sitio; Youku va mejor sin referer
   const embedReferrerPolicy: React.HTMLAttributeReferrerPolicy =
-    activeVideo?.platform === 'YouTube' ? 'strict-origin-when-cross-origin' : 'no-referrer';
+    activeVideo?.platform === 'Youku' ? 'no-referrer' : 'strict-origin-when-cross-origin';
 
   return (
     <div className="min-h-screen bg-[#0f0f0f] text-[#f1f1f1]" style={{ fontFamily: 'Roboto, Arial, sans-serif' }}>
