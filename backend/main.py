@@ -465,10 +465,9 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
                 except Exception:
                     continue
 
-        def _collect_page_from_data(data_obj):
+        def _collect_page_from_data(data_obj, seen_ids: set):
             results: List[VideoResult] = []
             all_candidates: List[VideoResult] = []
-            seen_ids = set()
             # regular videoRenderers
             renderers = _find_key(data_obj, "videoRenderer")
             _parse_video_renderers(renderers, results, all_candidates, seen_ids)
@@ -488,7 +487,7 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
         seen_ids_global: set = set()
         
         # page 1
-        page_results, page_candidates, cont_tokens = _collect_page_from_data(data)
+        page_results, page_candidates, cont_tokens = _collect_page_from_data(data, seen_ids_global)
         all_results.extend(page_results)
         all_candidates.extend(page_candidates)
         
@@ -512,7 +511,7 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
                 if resp.status_code != 200:
                     break
                 cont_data = resp.json()
-                page_results, page_candidates, next_tokens = _collect_page_from_data(cont_data)
+                page_results, page_candidates, next_tokens = _collect_page_from_data(cont_data, seen_ids_global)
                 all_results.extend(page_results)
                 all_candidates.extend(page_candidates)
                 final_tokens = next_tokens
