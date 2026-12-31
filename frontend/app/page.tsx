@@ -37,13 +37,16 @@ function platformColor(p: string): string {
 }
 
 /** Devuelve la URL del reproductor oficial incrustable de cada plataforma. */
-function getEmbedUrl(video: VideoResult): string | null {
+function getEmbedUrl(video: VideoResult, origin = ''): string | null {
   const u = video.url || '';
   if (video.platform === 'YouTube') {
     const id =
       u.match(/[?&]v=([A-Za-z0-9_-]{11})/)?.[1] ||
       u.match(/youtu\.be\/([A-Za-z0-9_-]{11})/)?.[1];
-    return id ? `https://www.youtube.com/embed/${id}?autoplay=1&rel=0` : null;
+    if (!id) return null;
+    // YouTube exige el parámetro origin y el header Referer (Error 153 si faltan)
+    const originParam = origin ? `&origin=${encodeURIComponent(origin)}` : '';
+    return `https://www.youtube.com/embed/${id}?autoplay=1&rel=0${originParam}`;
   }
   if (video.platform === 'Bilibili') {
     const bvid = u.match(/BV[0-9A-Za-z]{10}/)?.[0];
@@ -83,6 +86,11 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [requestId, setRequestId] = useState(0);
   const [activeVideo, setActiveVideo] = useState<VideoResult | null>(null);
+  const [origin, setOrigin] = useState('');
+
+  useEffect(() => {
+    setOrigin(window.location.origin);
+  }, []);
 
   // Cerrar el reproductor con Escape y evitar scroll de fondo mientras está abierto
   useEffect(() => {
@@ -185,6 +193,11 @@ export default function Home() {
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') handleSearch();
   };
+
+  const embedUrl = activeVideo ? getEmbedUrl(activeVideo, origin) : null;
+  // YouTube necesita el Referer del sitio; Bilibili/Youku funcionan mejor sin referer
+  const embedReferrerPolicy: React.HTMLAttributeReferrerPolicy =
+    activeVideo?.platform === 'YouTube' ? 'strict-origin-when-cross-origin' : 'no-referrer';
 
   return (
     <div className="min-h-screen bg-[#0f0f0f] text-[#f1f1f1]" style={{ fontFamily: 'Roboto, Arial, sans-serif' }}>
@@ -402,16 +415,16 @@ export default function Home() {
               </button>
             </div>
 
-            {getEmbedUrl(activeVideo) ? (
+            {embedUrl ? (
               <div className="aspect-video w-full bg-black">
                 <iframe
-                  key={activeVideo.url}
-                  src={getEmbedUrl(activeVideo) ?? undefined}
+                  key={embedUrl}
+                  src={embedUrl}
                   title={activeVideo.title}
                   className="h-full w-full border-0"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
                   allowFullScreen
-                  referrerPolicy="no-referrer"
+                  referrerPolicy={embedReferrerPolicy}
                 />
               </div>
             ) : (
@@ -430,7 +443,7 @@ export default function Home() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[#aaa]">
               <span>
-                {getEmbedUrl(activeVideo)
+                {embedUrl
                   ? 'Si el vídeo no carga o pide verificación, ábrelo en la plataforma.'
                   : 'Reproducción disponible solo en la plataforma original.'}
               </span>
