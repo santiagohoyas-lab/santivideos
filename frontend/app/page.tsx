@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 interface VideoResult {
   title: string;
@@ -36,6 +36,32 @@ function platformColor(p: string): string {
   return '#0066FF';
 }
 
+/** Devuelve la URL del reproductor oficial incrustable de cada plataforma. */
+function getEmbedUrl(video: VideoResult): string | null {
+  const u = video.url || '';
+  if (video.platform === 'YouTube') {
+    const id =
+      u.match(/[?&]v=([A-Za-z0-9_-]{11})/)?.[1] ||
+      u.match(/youtu\.be\/([A-Za-z0-9_-]{11})/)?.[1];
+    return id ? `https://www.youtube.com/embed/${id}?autoplay=1&rel=0` : null;
+  }
+  if (video.platform === 'Bilibili') {
+    const bvid = u.match(/BV[0-9A-Za-z]{10}/)?.[0];
+    if (bvid) {
+      return `https://player.bilibili.com/player.html?bvid=${bvid}&page=1&high_quality=1&autoplay=1`;
+    }
+    const aid = u.match(/\/av(\d+)/)?.[1];
+    return aid
+      ? `https://player.bilibili.com/player.html?aid=${aid}&page=1&high_quality=1&autoplay=1`
+      : null;
+  }
+  if (video.platform === 'Youku') {
+    const vid = u.match(/id_([A-Za-z0-9=+/]+)/)?.[1];
+    return vid ? `https://player.youku.com/embed/${vid}` : null;
+  }
+  return null;
+}
+
 function PlatformBadge({ platform }: { platform: string }) {
   const color = platformColor(platform);
   return (
@@ -56,6 +82,22 @@ export default function Home() {
   const [loadingYouku, setLoadingYouku] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [requestId, setRequestId] = useState(0);
+  const [activeVideo, setActiveVideo] = useState<VideoResult | null>(null);
+
+  // Cerrar el reproductor con Escape y evitar scroll de fondo mientras está abierto
+  useEffect(() => {
+    if (!activeVideo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveVideo(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [activeVideo]);
 
   // Usa NEXT_PUBLIC_API_URL en producción, localhost en desarrollo
   const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
@@ -245,12 +287,12 @@ export default function Home() {
             ) : (
               <div className="grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {results.videos.map((video, i) => (
-                  <a
+                  <button
                     key={`${video.platform}-${video.url}-${i}`}
-                    href={video.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group block"
+                    type="button"
+                    onClick={() => setActiveVideo(video)}
+                    aria-label={`Reproducir ${video.title}`}
+                    className="group block w-full text-left"
                   >
                     {/* Miniatura estilo YouTube */}
                     <div className="relative overflow-hidden rounded-lg bg-[#0f0f0f] aspect-video">
@@ -270,6 +312,12 @@ export default function Home() {
                       )}
                       {/* Gradiente inferior para legibilidad */}
                       <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                      {/* Icono de play al pasar el ratón */}
+                      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none">
+                        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/75 text-white text-xl">
+                          ▶
+                        </span>
+                      </div>
                       {/* Badge de duración abajo a la derecha */}
                       {video.duration && (
                         <div className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-xs font-semibold text-white tracking-wide">
@@ -297,7 +345,7 @@ export default function Home() {
                         )}
                       </div>
                     </div>
-                  </a>
+                  </button>
                 ))}
               </div>
             )}
@@ -321,6 +369,83 @@ export default function Home() {
       <footer className="py-6 text-center text-xs text-[#777] border-t border-[#303030]">
         Buscador de magia &amp; cartomagia · YouTube · Bilibili · Youku
       </footer>
+
+      {/* Reproductor interno (iframe oficial de cada plataforma) */}
+      {activeVideo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-3 md:p-6"
+          onClick={() => setActiveVideo(null)}
+        >
+          <div
+            className="w-full max-w-4xl overflow-hidden rounded-xl border border-[#303030] bg-[#181818] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 px-4 py-3 border-b border-[#303030]">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-sm md:text-base font-semibold text-white line-clamp-2">
+                  {activeVideo.title}
+                </h3>
+                <div className="mt-1 flex items-center gap-2">
+                  <PlatformBadge platform={activeVideo.platform} />
+                  {activeVideo.duration && (
+                    <span className="text-xs text-[#aaa]">{activeVideo.duration}</span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveVideo(null)}
+                aria-label="Cerrar reproductor"
+                className="flex-shrink-0 rounded-full bg-[#272727] hover:bg-[#3c3c3c] text-white w-8 h-8 flex items-center justify-center text-lg transition-colors"
+              >
+                ✕
+              </button>
+            </div>
+
+            {getEmbedUrl(activeVideo) ? (
+              <div className="aspect-video w-full bg-black">
+                <iframe
+                  key={activeVideo.url}
+                  src={getEmbedUrl(activeVideo) ?? undefined}
+                  title={activeVideo.title}
+                  className="h-full w-full border-0"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                  allowFullScreen
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            ) : (
+              <div className="aspect-video w-full flex flex-col items-center justify-center gap-3 bg-[#121212] text-[#aaa] text-sm px-6 text-center">
+                <p>Este vídeo no permite reproducción incrustada.</p>
+                <a
+                  href={activeVideo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-full bg-[#f1f1f1] text-[#0f0f0f] px-4 py-2 font-semibold"
+                >
+                  Abrir en {activeVideo.platform}
+                </a>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[#aaa]">
+              <span>
+                {getEmbedUrl(activeVideo)
+                  ? 'Si el vídeo no carga o pide verificación, ábrelo en la plataforma.'
+                  : 'Reproducción disponible solo en la plataforma original.'}
+              </span>
+              <a
+                href={activeVideo.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-white hover:text-[#ffb900] transition-colors"
+              >
+                Abrir en {activeVideo.platform} ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
