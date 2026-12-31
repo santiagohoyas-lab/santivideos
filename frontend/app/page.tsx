@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 
 interface VideoResult {
   title: string;
@@ -9,6 +9,13 @@ interface VideoResult {
   platform: string;
   thumbnail?: string | null;
   duration?: string | null;
+}
+
+interface ContextMenuState {
+  visible: boolean;
+  x: number;
+  y: number;
+  video: VideoResult | null;
 }
 
 interface SearchResponse {
@@ -88,6 +95,37 @@ export default function Home() {
   const [activeVideo, setActiveVideo] = useState<VideoResult | null>(null);
   const [origin, setOrigin] = useState('');
   const [isMobile, setIsMobile] = useState(false);
+  const [contextMenu, setContextMenu] = useState<ContextMenuState>({ visible: false, x: 0, y: 0, video: null });
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+
+  // Cerrar menú contextual al hacer clic fuera o scroll
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (contextMenu.visible && contextMenuRef.current && !contextMenuRef.current.contains(e.target as Node)) {
+        setContextMenu({ visible: false, x: 0, y: 0, video: null });
+      }
+    };
+    const handleScroll = () => setContextMenu({ visible: false, x: 0, y: 0, video: null });
+    document.addEventListener('click', handleClick);
+    document.addEventListener('scroll', handleScroll, true);
+    return () => {
+      document.removeEventListener('click', handleClick);
+      document.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [contextMenu.visible]);
+
+  const openContextMenu = (e: React.MouseEvent, video: VideoResult) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ visible: true, x: e.clientX, y: e.clientY, video });
+  };
+
+  const copyVideoUrl = () => {
+    if (contextMenu.video) {
+      navigator.clipboard.writeText(contextMenu.video.url);
+      setContextMenu({ visible: false, x: 0, y: 0, video: null });
+    }
+  };
 
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -306,6 +344,7 @@ export default function Home() {
                     key={`${video.platform}-${video.url}-${i}`}
                     type="button"
                     onClick={() => setActiveVideo(video)}
+                    onContextMenu={(e) => openContextMenu(e, video)}
                     aria-label={`Reproducir ${video.title}`}
                     className="group block w-full text-left"
                   >
@@ -474,6 +513,41 @@ export default function Home() {
               </a>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Menú contextual personalizado (clic derecho en tarjetas) */}
+      {contextMenu.visible && contextMenu.video && (
+        <div
+          ref={contextMenuRef}
+          className="fixed z-[100] bg-[#1f1f1f] border border-[#303030] rounded-lg shadow-xl py-1 min-w-[180px]"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            onClick={copyVideoUrl}
+            className="w-full px-4 py-2 text-left text-sm text-white hover:bg-[#303030] flex items-center gap-2"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            Copiar enlace del vídeo
+          </button>
+          <div className="border-t border-[#303030] my-1" />
+          <a
+            href={contextMenu.video.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="block px-4 py-2 text-left text-sm text-[#aaa] hover:bg-[#303030] hover:text-white flex items-center gap-2"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+              <polyline points="15 3 21 3 21 9"></polyline>
+              <line x1="10" y1="14" x2="21" y2="3"></line>
+            </svg>
+            Abrir en {contextMenu.video.platform}
+          </a>
         </div>
       )}
     </div>
