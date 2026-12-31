@@ -927,85 +927,100 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 continue
         return out_r, out_f, api_has_more
 
+    def _collect_jina_html(sq: str) -> tuple[List[VideoResult], List[VideoResult]]:
+        """Página de búsqueda de Youku vía lector externo r.jina.ai."""
+        results: List[VideoResult] = []
+        fallback: List[VideoResult] = []
+        target = f"https://so.youku.com/search/q_{urllib.parse.quote(sq)}"
+        r = requests.get(
+            f"https://r.jina.ai/{target}",
+            headers={"Accept": "text/plain", "X-Return-Format": "markdown"},
+            timeout=18,
+        )
+        if r.status_code != 200:
+            return results, fallback
+        text = r.text
+        # Bloques de resultado: miniatura, duración, título con enlace vid=
+        pattern = re.compile(
+            r"\[!\[Image[^\]]*\]\((https://vthumb\.ykimg\.com/[^)]+)\)\]\([^)]*\)\n+"
+            r"(?:(\d{1,2}:\d{2})\n+)?"
+            r"\[([^\]]+)\]\(https://v\.youku\.com/video\?&vid=([A-Za-z0-9=+/]{10,})[^)]*\)",
+            re.MULTILINE,
+        )
+        seen: set = set()
+        for m in pattern.finditer(text):
+            thumb, dur, title, vid = m.group(1), m.group(2), m.group(3), m.group(4)
+            if not _is_valid_youku_vid(vid):
+                continue
+            cand = _make_candidate(vid, title, "Video en Youku", thumb, dur)
+            if not cand or cand.url in seen:
+                continue
+            seen.add(cand.url)
+            fallback.append(cand)
+            if _is_relevant_video(query, cand.title, cand.snippet):
+                results.append(cand)
+        # Si el patrón estricto no encaja, extraer al menos los enlaces con vid=
+        if not fallback:
+            for m in re.finditer(r"\[([^\]]+)\]\(https://v\.youku\.com/video\?&vid=([A-Za-z0-9=+/]{10,})", text):
+                title, vid = m.group(1), m.group(2)
+                if not _is_valid_youku_vid(vid):
+                    continue
+                cand = _make_candidate(vid, title, "Video en Youku", None, None)
+                if cand and cand.url not in seen:
+                    seen.add(cand.url)
+                    fallback.append(cand)
+                    if _is_relevant_video(query, cand.title, cand.snippet):
+                        results.append(cand)
+        return results, fallback
+
+    def _collect_jina_api(sq: str) -> tuple[List[VideoResult], List[VideoResult]]:
+        """API JSON de Youku a través del lector externo (devuelve más resultados que el HTML)."""
+        results: List[VideoResult] = []
+        fallback: List[VideoResult] = []
+        target = f"https://search.youku.com/api/search?keyword={urllib.parse.quote(sq)}&pg={page}&ob=1"
+        r = requests.get(
+            f"https://r.jina.ai/{target}",
+            headers={"Accept": "text/plain", "X-Return-Format": "text"},
+            timeout=18,
+        )
+        if r.status_code != 200:
+            return results, fallback
+        raw = r.text.strip()
+        if not raw.startswith("{"):
+            pos = raw.find("{")
+            if pos != -1:
+                raw = raw[pos:]
+        data = json.loads(raw)
+        seen: set = set()
+        _parse_api_data(data, results, fallback, seen)
+        return results, fallback
+
     def _collect_jina(sq: str) -> tuple[List[VideoResult], List[VideoResult]]:
         """Vía alternativa: lector externo r.jina.ai, que sí puede consultar Youku
         incluso cuando la IP del servidor (Render) está bloqueada por Youku."""
+        from concurrent.futures import ThreadPoolExecutor
         results: List[VideoResult] = []
         fallback: List[VideoResult] = []
-        try:
-            target = f"https://so.youku.com/search/q_{urllib.parse.quote(sq)}"
-            url = f"https://r.jina.ai/{target}"
-            r = requests.get(
-                url,
-                headers={"Accept": "text/plain", "X-Return-Format": "markdown"},
-                timeout=25,
-            )
-            if r.status_code != 200:
-                return results, fallback
-            text = r.text
-            # Bloques de resultado: miniatura, duración, título con enlace vid=
-            pattern = re.compile(
-                r"\[!\[Image[^\]]*\]\((https://vthumb\.ykimg\.com/[^)]+)\)\]\([^)]*\)\n+"
-                r"(?:(\d{1,2}:\d{2})\n+)?"
-                r"\[([^\]]+)\]\(https://v\.youku\.com/video\?&vid=([A-Za-z0-9=+/]{10,})[^)]*\)",
-                re.MULTILINE,
-            )
-            seen: set = set()
-            for m in pattern.finditer(text):
-                thumb, dur, title, vid = m.group(1), m.group(2), m.group(3), m.group(4)
-                if not _is_valid_youku_vid(vid):
-                    continue
-                cand = _make_candidate(vid, title, "Video en Youku", thumb, dur)
-                if not cand or cand.url in seen:
-                    continue
-                seen.add(cand.url)
-                fallback.append(cand)
-                if _is_relevant_video(query, cand.title, cand.snippet):
-                    results.append(cand)
-            # Si el patrón estricto no encaja, extraer al menos los enlaces con vid=
-            if not fallback:
-                for m in re.finditer(r"\[([^\]]+)\]\(https://v\.youku\.com/video\?&vid=([A-Za-z0-9=+/]{10,})", text):
-                    title, vid = m.group(1), m.group(2)
-                    if not _is_valid_youku_vid(vid):
-                        continue
-                    cand = _make_candidate(vid, title, "Video en Youku", None, None)
-                    if cand and cand.url not in seen:
-                        seen.add(cand.url)
-                        fallback.append(cand)
-                        if _is_relevant_video(query, cand.title, cand.snippet):
-                            results.append(cand)
-        except Exception as e:
-            logger.warning(f"Fallo buscando Youku vía lector externo: {e}")
-
-        # Segunda vía: API JSON de Youku a través del lector externo (devuelve más resultados que el HTML).
-        try:
-            target = f"https://search.youku.com/api/search?keyword={urllib.parse.quote(sq)}&pg={page}&ob=1"
-            r = requests.get(
-                f"https://r.jina.ai/{target}",
-                headers={"Accept": "text/plain", "X-Return-Format": "text"},
-                timeout=25,
-            )
-            if r.status_code == 200:
-                raw = r.text.strip()
-                # A veces el lector añade un encabezado "Title: ..."; recortar hasta la primera llave
-                if not raw.startswith("{"):
-                    pos = raw.find("{")
-                    if pos != -1:
-                        raw = raw[pos:]
-                data = json.loads(raw)
-                seen = {c.url for c in fallback}
-                api_r: List[VideoResult] = []
-                api_f: List[VideoResult] = []
-                _parse_api_data(data, api_r, api_f, seen)
-                for c in api_f:
-                    if c.url not in seen:
-                        seen.add(c.url)
-                        fallback.append(c)
-                for c in api_r:
-                    if c.url not in {x.url for x in results}:
-                        results.append(c)
-        except Exception as e:
-            logger.warning(f"Fallo API Youku vía lector externo: {e}")
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            f_api = ex.submit(_collect_jina_api, sq)
+            f_html = ex.submit(_collect_jina_html, sq)
+            for fut in (f_api, f_html):
+                try:
+                    r_list, f_list = fut.result(timeout=20)
+                    for c in r_list:
+                        if c.url not in {x.url for x in results}:
+                            results.append(c)
+                    for c in f_list:
+                        if c.url not in {x.url for x in fallback}:
+                            fallback.append(c)
+                except Exception as e:
+                    logger.warning(f"Fallo vía lector externo Youku: {e}")
+        # Asegurar que todos los resultados relevantes estén también en la lista de retorno
+        seen_res = {c.url for c in results}
+        for c in fallback:
+            if c.url not in seen_res and _is_relevant_video(query, c.title, c.snippet):
+                results.append(c)
+                seen_res.add(c.url)
         return results, fallback
 
     # Ejecutar SSR, API y lector externo en paralelo para reducir tiempo total de espera.
