@@ -644,6 +644,16 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         "https://so.youku.com/api/search",
     ]
 
+    def _is_valid_youku_vid(vid) -> bool:
+        """Valida un ID de vídeo de Youku (base64), descartando IDs numéricos de filtros."""
+        if not isinstance(vid, str):
+            return False
+        if vid.lstrip('-').isdigit():
+            return False
+        if len(vid) < 10:
+            return False
+        return True
+
     def _make_candidate(video_id: str, title: str, snippet: str, thumb, duration) -> Optional[VideoResult]:
         title = clean_text(title or "")
         if not title or not video_id:
@@ -661,19 +671,6 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         )
 
     def _collect_from_initial_data(data: dict, results: List[VideoResult], fallback_candidates: List[VideoResult], seen_urls: set):
-        def _is_valid_youku_vid(vid) -> bool:
-            """Validate Youku video ID: base64 strings, not numeric filter IDs like 0, -1, -7, etc."""
-            if not isinstance(vid, str):
-                return False
-            # Valid Youku video IDs are base64 (alphanumeric + / + =), typically starting with X or similar
-            # Filter out numeric IDs (including negative) that come from filter metadata
-            if vid.lstrip('-').isdigit():
-                return False
-            # Must be a reasonable length for base64 video ID
-            if len(vid) < 10:
-                return False
-            return True
-
         def _walk(obj):
             if isinstance(obj, dict):
                 vid = obj.get("videoId") or obj.get("id")
@@ -922,14 +919,67 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 continue
         return out_r, out_f, api_has_more
 
-    # Ejecutar SSR y API en paralelo para reducir tiempo total de espera.
+    def _collect_jina(sq: str) -> tuple[List[VideoResult], List[VideoResult]]:
+        """Vía alternativa: lector externo r.jina.ai, que sí puede consultar Youku
+        incluso cuando la IP del servidor (Render) está bloqueada por Youku."""
+        results: List[VideoResult] = []
+        fallback: List[VideoResult] = []
+        try:
+            target = f"https://so.youku.com/search/q_{urllib.parse.quote(sq)}"
+            url = f"https://r.jina.ai/{target}"
+            r = requests.get(
+                url,
+                headers={"Accept": "text/plain", "X-Return-Format": "markdown"},
+                timeout=25,
+            )
+            if r.status_code != 200:
+                return results, fallback
+            text = r.text
+            # Bloques de resultado: miniatura, duración, título con enlace vid=
+            pattern = re.compile(
+                r"\[!\[Image[^\]]*\]\((https://vthumb\.ykimg\.com/[^)]+)\)\]\([^)]*\)\n+"
+                r"(?:(\d{1,2}:\d{2})\n+)?"
+                r"\[([^\]]+)\]\(https://v\.youku\.com/video\?&vid=([A-Za-z0-9=+/]{10,})[^)]*\)",
+                re.MULTILINE,
+            )
+            seen: set = set()
+            for m in pattern.finditer(text):
+                thumb, dur, title, vid = m.group(1), m.group(2), m.group(3), m.group(4)
+                if not _is_valid_youku_vid(vid):
+                    continue
+                cand = _make_candidate(vid, title, "Video en Youku", thumb, dur)
+                if not cand or cand.url in seen:
+                    continue
+                seen.add(cand.url)
+                fallback.append(cand)
+                if _is_relevant_video(query, cand.title, cand.snippet):
+                    results.append(cand)
+            # Si el patrón estricto no encaja, extraer al menos los enlaces con vid=
+            if not fallback:
+                for m in re.finditer(r"\[([^\]]+)\]\(https://v\.youku\.com/video\?&vid=([A-Za-z0-9=+/]{10,})", text):
+                    title, vid = m.group(1), m.group(2)
+                    if not _is_valid_youku_vid(vid):
+                        continue
+                    cand = _make_candidate(vid, title, "Video en Youku", None, None)
+                    if cand and cand.url not in seen:
+                        seen.add(cand.url)
+                        fallback.append(cand)
+                        if _is_relevant_video(query, cand.title, cand.snippet):
+                            results.append(cand)
+        except Exception as e:
+            logger.warning(f"Fallobuscando Youku vía lector externo: {e}")
+        return results, fallback
+
+    # Ejecutar SSR, API y lector externo en paralelo para reducir tiempo total de espera.
     ssr_results, ssr_fallback, ssr_has_more = [], [], False
     api_results, api_fallback, api_has_more = [], [], False
+    jina_results, jina_fallback = [], []
     try:
         from concurrent.futures import ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=2) as ex:
+        with ThreadPoolExecutor(max_workers=3) as ex:
             fut_ssr = ex.submit(_collect_ssr, base)
             fut_api = ex.submit(_collect_api)
+            fut_jina = ex.submit(_collect_jina, base)
             try:
                 ssr_results, ssr_fallback, ssr_has_more = fut_ssr.result(timeout=10)
             except Exception:
@@ -938,17 +988,23 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 api_results, api_fallback, api_has_more = fut_api.result(timeout=8)
             except Exception:
                 api_results, api_fallback, api_has_more = [], [], False
+            try:
+                jina_results, jina_fallback = fut_jina.result(timeout=26)
+            except Exception:
+                jina_results, jina_fallback = [], []
     except Exception:
-        # fallback secuencial: primero SSR, luego API con timeout corto
+        # fallback secuencial: primero SSR, luego API, luego lector externo
         try:
             ssr_results, ssr_fallback, ssr_has_more = _collect_ssr(base)
         except Exception:
             pass
+        if not ssr_results and not ssr_fallback:
+            jina_results, jina_fallback = _collect_jina(base)
 
-    # Acumular todos los candidatos únicos, priorizando SSR (más completo).
+    # Acumular todos los candidatos únicos, priorizando SSR y lector externo (más completos).
     all_candidates: List[VideoResult] = []
     seen_urls: set = set()
-    for cand in (ssr_results + ssr_fallback + api_results + api_fallback):
+    for cand in (jina_results + jina_fallback + ssr_results + ssr_fallback + api_results + api_fallback):
         if cand.url in seen_urls:
             continue
         seen_urls.add(cand.url)
