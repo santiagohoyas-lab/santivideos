@@ -270,19 +270,44 @@ def _is_relevant_video(query: str, title: str, snippet: str = "") -> bool:
         return False
 
     # Para búsquedas específicas (nombres propios), exige contexto de magia.
-    # PERO si el nombre completo aparece en el título, lo consideramos relevante
-    # porque el nombre del mago ya implica contexto de magia.
+    # PERO si el nombre aparece como AUTOR/PROTAGONISTA (patrones "by", "de", "con", etc.)
+    # o como nombre completo contiguo con separador de título, lo consideramos relevante.
     if _is_specific_query(query):
-        # Comprobar si los tokens del nombre aparecen en el título (ordenados o no)
         query_tokens = [t for t in _tokenize(query) if t not in GENERIC_TOKENS]
-        title_tokens = set(_tokenize(title))
-        name_in_title = all(t in title_tokens for t in query_tokens)
+        title_lower = title.lower()
         
-        if name_in_title:
-            # El nombre del mago está en el título -> relevante
+        # 1. Nombre completo contiguo (ej: "luis olmedo", "juan tamariz")
+        name_phrase = " ".join(query_tokens)
+        has_full_name = name_phrase in title_lower
+        
+        # 2. Patrones de autoría: "luis olmedo -", "by luis olmedo", "de luis olmedo", 
+        #    "con luis olmedo", "luis olmedo:", "luis olmedo |", "luis olmedo演绎", etc.
+        authorship_patterns = [
+            f"{name_phrase} -", f"{name_phrase}:", f"{name_phrase} |",
+            f"{name_phrase}–", f"{name_phrase}—",  # dashes en dash / em dash
+            f"by {name_phrase}", f"de {name_phrase}", f"con {name_phrase}",
+            f"por {name_phrase}", f"feat {name_phrase}", f"ft {name_phrase}",
+            f"{name_phrase}演绎", f"{name_phrase}表演", f"{name_phrase}教学",
+            f"{name_phrase}讲解", f"{name_phrase}现场", f"{name_phrase}直播",
+        ]
+        has_authorship = any(p in title_lower for p in authorship_patterns)
+        
+        # 3. Nombre al inicio del título CON separador claro ( -, :, |, –, — )
+        #    "Luis Olmedo - Los 4 Ases" ✓, "Luis Olmedo: Tutorial" ✓
+        #    "Luis Olmedo habla de..." ✗ (no es separador de título)
+        starts_with_name_and_sep = False
+        if title_lower.startswith(name_phrase):
+            rest = title_lower[len(name_phrase):].lstrip()
+            if rest.startswith(("-", ":", "|", "–", "—")):
+                starts_with_name_and_sep = True
+        
+        name_as_author = has_full_name and (has_authorship or starts_with_name_and_sep)
+        
+        if name_as_author:
+            # El nombre aparece como autor/protagonista -> relevante
             pass
         else:
-            # El nombre NO está en el título -> exigir señal de magia fuerte
+            # El nombre NO aparece como autor -> exigir señal de magia fuerte
             has_core_magic = any(s in haystack for s in core_magic_signals)
             if not has_core_magic:
                 return False
