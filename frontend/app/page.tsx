@@ -44,6 +44,9 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [requestId, setRequestId] = useState(0);
 
+  // Usa NEXT_PUBLIC_API_URL en producción, localhost en desarrollo
+  const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+
   const fetchResults = async (q: string, p: PlatformFilter) => {
     const trimmed = q.trim();
     if (!trimmed) return;
@@ -61,7 +64,7 @@ export default function Home() {
       try {
         // Carga rápida primero (sin Youku), luego Youku en segundo plano.
         const fastParams = new URLSearchParams({ query: trimmed, platform: 'all_fast', no_pagination: 'true', _: String(Date.now()) });
-        const fastResp = await fetch(`http://127.0.0.1:8000/api/search?${fastParams.toString()}`);
+        const fastResp = await fetch(`${apiBase}/api/search?${fastParams.toString()}`);
         if (!fastResp.ok) throw new Error(`HTTP ${fastResp.status}`);
         const fastData: SearchResponse = await fastResp.json();
         setResults(fastData);
@@ -77,7 +80,7 @@ export default function Home() {
       setLoadingYouku(true);
       try {
         const youkuParams = new URLSearchParams({ query: trimmed, platform: 'youku', no_pagination: 'true', _: String(Date.now()) });
-        const youkuResp = await fetch(`http://127.0.0.1:8000/api/search?${youkuParams.toString()}`);
+        const youkuResp = await fetch(`${apiBase}/api/search?${youkuParams.toString()}`);
         if (youkuResp.ok) {
           const youkuData: SearchResponse = await youkuResp.json();
           setResults((prev) => {
@@ -108,7 +111,7 @@ export default function Home() {
     try {
       // Plataforma individual (incluye youku solo)
       const params = new URLSearchParams({ query: trimmed, platform: p, no_pagination: 'true', _: String(Date.now()) });
-      const response = await fetch(`http://127.0.0.1:8000/api/search?${params.toString()}`);
+      const response = await fetch(`${apiBase}/api/search?${params.toString()}`);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data: SearchResponse = await response.json();
       setResults(data);
