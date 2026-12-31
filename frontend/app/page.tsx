@@ -417,17 +417,17 @@ export default function Home() {
               </button>
             </div>
 
-            {activeVideo.platform === 'Youku' && isMobile ? (
-              // Youku en móvil: abrir directamente en nueva pestaña (embed no fiable en Brave/iOS)
+            {(activeVideo.platform === 'Youku' || activeVideo.platform === 'Bilibili') && isMobile ? (
+              // Youku/Bilibili en móvil: abrir directamente en nueva pestaña (embed no fiable en Brave/iOS)
               <div className="aspect-video w-full flex flex-col items-center justify-center gap-3 bg-[#121212] text-[#aaa] text-sm px-6 text-center">
-                <p>Los vídeos de Youku se abren en la plataforma original en móvil.</p>
+                <p>Los vídeos de {activeVideo.platform} se abren en la plataforma original en móvil.</p>
                 <a
                   href={activeVideo.url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="rounded-full bg-[#f1f1f1] text-[#0f0f0f] px-4 py-2 font-semibold"
                 >
-                  Abrir en Youku
+                  Abrir en {activeVideo.platform}
                 </a>
               </div>
             ) : embedUrl ? (
@@ -458,8 +458,8 @@ export default function Home() {
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-[#aaa]">
               <span>
-                {activeVideo.platform === 'Youku' && isMobile
-                  ? 'El vídeo se ha abierto en Youku.'
+                {(activeVideo.platform === 'Youku' || activeVideo.platform === 'Bilibili') && isMobile
+                  ? `El vídeo se ha abierto en ${activeVideo.platform}.`
                   : embedUrl
                   ? 'Si el vídeo no carga o pide verificación, ábrelo en la plataforma.'
                   : 'Reproducción disponible solo en la plataforma original.'}
