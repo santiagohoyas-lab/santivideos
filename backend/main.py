@@ -621,6 +621,9 @@ def _english_variant(query: str) -> str:
     return " ".join(out)
 
 
+_LAST_YOUKU_DEBUG: dict = {}
+
+
 def _youku_video_url(video_id: str) -> str:
     if video_id.startswith("http"):
         return video_id
@@ -1054,6 +1057,14 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         if not ssr_results and not ssr_fallback:
             jina_results, jina_fallback = _collect_jina(base)
 
+    global _LAST_YOUKU_DEBUG
+    _LAST_YOUKU_DEBUG = {
+        "query": query,
+        "ssr": len(ssr_results), "ssr_f": len(ssr_fallback),
+        "api": len(api_results), "api_f": len(api_fallback),
+        "jina": len(jina_results), "jina_f": len(jina_fallback),
+    }
+
     # Acumular todos los candidatos únicos, priorizando SSR y lector externo (más completos).
     all_candidates: List[VideoResult] = []
     seen_urls: set = set()
@@ -1104,6 +1115,7 @@ def debug_youku(query: str = Query(..., min_length=2)):
         res, more = search_youku(query, limit=50)
         info["final_count"] = len(res)
         info["final_titles"] = [v.title[:60] for v in res[:20]]
+        info["sources"] = dict(_LAST_YOUKU_DEBUG)
     except Exception as e:
         info["final_error"] = str(e)
     return info
