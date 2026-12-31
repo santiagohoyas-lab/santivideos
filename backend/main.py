@@ -828,6 +828,9 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         items = []
         if isinstance(data, dict):
             page_component_list = data.get("pageComponentList") or []
+            global _LAST_YOUKU_DEBUG
+            _LAST_YOUKU_DEBUG["pcl_type"] = type(page_component_list).__name__
+            _LAST_YOUKU_DEBUG["pcl_len"] = len(page_component_list) if hasattr(page_component_list, "__len__") else 0
             if isinstance(page_component_list, list):
                 for node in page_component_list:
                     common_data = (((node or {}).get("commonData") or {}))
@@ -851,6 +854,7 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                         v2 = val.get(k2)
                         if isinstance(v2, list):
                             items.extend([x for x in v2 if isinstance(x, dict)])
+            _LAST_YOUKU_DEBUG["items_len"] = len(items)
         for item in items:
             title_dto = item.get("titleDTO") or {}
             title = clean_text(title_dto.get("displayName") or item.get("title") or "")
