@@ -8,9 +8,141 @@ import re
 import json
 import urllib.parse
 import html
+import os
+import time
+import hashlib
+import threading
+from pathlib import Path
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+# ==================== FILE-BASED CACHE ====================
+CACHE_DIR = Path(os.environ.get("CACHE_DIR", Path.cwd() / "cache"))
+CACHE_DIR.mkdir(parents=True, exist_ok=True)
+CACHE_TTL_SECONDS = 3600  # 1 hora
+_cache_locks = {}  # per-key locks to avoid duplicate fetches
+
+def _cache_key(query: str, platform: str, lang: str, max_results: int) -> str:
+    raw = f"{query}|{platform}|{lang}|{max_results}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:32]
+
+def _cache_path(key: str) -> Path:
+    return CACHE_DIR / f"{key}.json"
+
+def _cache_meta_path(key: str) -> Path:
+    return CACHE_DIR / f"{key}.meta.json"
+
+def _read_cache(key: str):
+    """Returns (data, age_seconds) or (None, None) if missing/expired."""
+    path = _cache_path(key)
+    meta_path = _cache_meta_path(key)
+    if not path.exists() or not meta_path.exists():
+        return None, None
+    try:
+        with open(meta_path, "r") as f:
+            meta = json.load(f)
+        ts = meta.get("timestamp", 0)
+        age = time.time() - ts
+        if age > CACHE_TTL_SECONDS:
+            return None, age  # expired but return age for stale-while-revalidate
+        with open(path, "r") as f:
+            data = json.load(f)
+        # Convert dicts back to VideoResult objects
+        data["videos"] = [VideoResult(**v) for v in data["videos"]]
+        return data, age
+    except Exception:
+        return None, None
+
+def _write_cache(key: str, data: dict):
+    """Atomically write cache file + metadata."""
+    path = _cache_path(key)
+    meta_path = _cache_meta_path(key)
+    tmp_path = path.with_suffix(".tmp")
+    tmp_meta = meta_path.with_suffix(".tmp")
+    try:
+        # Convert Pydantic models to dicts
+        serializable = {
+            "videos": [v.model_dump() if hasattr(v, 'model_dump') else v for v in data["videos"]],
+            "has_more": data["has_more"]
+        }
+        with open(tmp_path, "w") as f:
+            json.dump(serializable, f, ensure_ascii=False)
+        with open(tmp_meta, "w") as f:
+            json.dump({"timestamp": time.time()}, f)
+        # Atomic replace on Windows requires removing destination first
+        if path.exists():
+            path.unlink()
+        if meta_path.exists():
+            meta_path.unlink()
+        tmp_path.replace(path)
+        tmp_meta.replace(meta_path)
+    except Exception as e:
+        logger.warning(f"Cache write failed: {e}")
+
+def _get_lock(key: str) -> threading.Lock:
+    """Get per-key lock to prevent duplicate concurrent fetches."""
+    if key not in _cache_locks:
+        _cache_locks[key] = threading.Lock()
+    return _cache_locks[key]
+
+def cached_search(key: str, fetch_fn, max_results: int, platform: str = "youtube"):
+    """
+    Stale-while-revalidate cache pattern:
+    - If fresh cache: return immediately, trigger async refresh
+    - If stale cache: return stale, trigger sync refresh (wait for it)
+    - If no cache: fetch synchronously
+    """
+    data, age = _read_cache(key)
+    lock = _get_lock(key)
+    
+    if data is not None and age is not None and age <= CACHE_TTL_SECONDS:
+        # Fresh cache - return immediately, refresh in background
+        logger.info(f"Cache HIT fresh: {key} (age={age:.0f}s)")
+        if not lock.locked():  # only refresh if not already refreshing
+            threading.Thread(target=_background_refresh, args=(key, fetch_fn, max_results, platform), daemon=True).start()
+        return data["videos"], data["has_more"]
+    
+    # Stale or no cache - need to fetch
+    if data is not None:
+        logger.info(f"Cache STALE: {key} (age={age:.0f}s), fetching fresh...")
+    else:
+        logger.info(f"Cache MISS: {key}, fetching...")
+    
+    # Use lock to prevent multiple simultaneous fetches for same key
+    with lock:
+        # Double-check after acquiring lock
+        data, age = _read_cache(key)
+        if data is not None and age is not None and age <= CACHE_TTL_SECONDS:
+            return data["videos"], data["has_more"]
+        
+        # Actually fetch
+        try:
+            videos, has_more = fetch_fn()
+            result = {"videos": videos, "has_more": has_more}
+            _write_cache(key, result)
+            return videos, has_more
+        except Exception as e:
+            logger.error(f"Fetch failed for {key}: {e}")
+            # Return stale data if available
+            if data is not None:
+                logger.warning(f"Returning stale cache for {key}")
+                return data["videos"], data["has_more"]
+            raise
+
+def _background_refresh(key: str, fetch_fn, max_results: int, platform: str):
+    """Refresh cache in background without blocking."""
+    lock = _get_lock(key)
+    if lock.locked():
+        return  # already refreshing
+    with lock:
+        try:
+            logger.info(f"Background refresh: {key}")
+            videos, has_more = fetch_fn()
+            _write_cache(key, {"videos": videos, "has_more": has_more})
+            logger.info(f"Background refresh done: {key} ({len(videos)} videos)")
+        except Exception as e:
+            logger.warning(f"Background refresh failed for {key}: {e}")
 
 app = FastAPI(
     title="Magic Search API",
@@ -548,6 +680,19 @@ def search_youtube(query: str, lang: str = "es", max_results: int = 20, page: in
     except Exception as e:
         logger.exception(f"Error buscando en YouTube: {e}")
         return [], False
+
+
+def search_youtube_cached(query: str, lang: str = "es", max_results: int = 20, page: int = 1) -> tuple[List[VideoResult], bool]:
+    """
+    Wrapper con caché file-based (stale-while-revalidate) para search_youtube.
+    Cache key incluye query, lang, max_results, page.
+    """
+    key = _cache_key(query, "youtube", lang, max_results)
+    
+    def _fetch():
+        return search_youtube(query, lang=lang, max_results=max_results, page=page)
+    
+    return cached_search(key, _fetch, max_results, "youtube")
 
 
 def _bilibili_query(query: str, lang: str) -> str:
@@ -1208,7 +1353,7 @@ def search(
     if platform == "all":
         # mezclar plataformas (5 por plataforma para completar 20, o 25 para 100 total)
         for fn, plat_name in [
-            (search_youtube, "youtube"),
+            (lambda q, lang, limit, page: search_youtube_cached(q, lang=lang, max_results=limit, page=page), "youtube"),
             (search_bilibili, "bilibili"),
             (search_youku, "youku"),
         ]:
@@ -1221,7 +1366,7 @@ def search(
     elif platform == "all_fast":
         # Todas menos Youku (para carga progresiva en frontend).
         for fn, plat_name in [
-            (search_youtube, "youtube"),
+            (lambda q, lang, limit, page: search_youtube_cached(q, lang=lang, max_results=limit, page=page), "youtube"),
             (search_bilibili, "bilibili"),
         ]:
             try:
@@ -1231,7 +1376,7 @@ def search(
             except Exception as e:
                 logger.warning(f"Fallo buscando en {plat_name}: {e}")
     elif platform == "youtube":
-        videos, platform_has_more["youtube"] = search_youtube(query, lang=lang, max_results=per_platform, page=page)
+        videos, platform_has_more["youtube"] = search_youtube_cached(query, lang=lang, max_results=per_platform, page=page)
     elif platform == "bilibili":
         videos, platform_has_more["bilibili"] = search_bilibili(query, lang=lang, limit=per_platform, page=page)
     elif platform == "youku":
