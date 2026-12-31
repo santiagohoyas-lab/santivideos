@@ -622,15 +622,19 @@ def _english_variant(query: str) -> str:
 
 
 def _fix_mojibake(text: str) -> str:
-    """Recupera títulos UTF-8 que llegan decodificados como latin-1 desde el proxy."""
-    if not text or "�" not in text and "Ã" not in text and "\x85" not in text:
+    """Recupera o limpia títulos UTF-8 corruptos que llegan desde el proxy de Youku."""
+    if not text:
         return text
-    try:
-        repaired = text.encode("latin-1").decode("utf-8")
-        if "�" not in repaired:
-            return repaired
-    except (UnicodeEncodeError, UnicodeDecodeError):
-        pass
+    if "�" in text or "Ã" in text or "\x85" in text or "??" in text:
+        try:
+            repaired = text.encode("latin-1").decode("utf-8")
+            if "�" not in repaired:
+                return repaired
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+        # Los caracteres chinos irrecuperables se sustituyen por espacio para dejar la parte legible
+        text = re.sub(r"(?:[\?\x85�]{2,}|[\x85�])", " ", text)
+        text = re.sub(r"\s{2,}", " ", text).strip()
     return text
 
 
