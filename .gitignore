@@ -1,0 +1,64 @@
+# Dependencies
+node_modules/
+backend/__pycache__/
+backend/*.pyc
+backend/.venv/
+backend/venv/
+
+# Build outputs
+frontend/.next/
+frontend/out/
+frontend/build/
+backend/dist/
+
+# Environment files
+.env
+.env.local
+.env.production.local
+.env.development.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Test/debug files
+*.jsonl
+*_test.py
+test_*.py
+debug_*.py
+probe_*.py
+*_probe.py
+quick_test.py
+fresh_restart.py
+restart_and_test.py
+start_and_test.py
+final_check.py
+grep_*.py
+*_tmp_*.html
+_tmp_*.html
+
+# Playwright
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/
+
+# Cache
+*.cache
+.pytest_cache/
+.coverage
+
+# Misc
+*.bat
+*.js.map

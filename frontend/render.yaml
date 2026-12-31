@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: magic-search-frontend
+    runtime: node
+    repo: https://github.com/santiagohoyas-lab/magicvideo
+    rootDir: frontend
+    buildCommand: "npm ci && npm run build"
+    startCommand: "npm start"
+    envVars:
+      - key: NEXT_PUBLIC_API_URL
+        value: https://magic-search-backend.onrender.com
+    autoDeploy: true
