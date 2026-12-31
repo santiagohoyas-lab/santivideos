@@ -51,12 +51,11 @@ function getEmbedUrl(video: VideoResult, origin = ''): string | null {
   if (video.platform === 'Bilibili') {
     const bvid = u.match(/BV[0-9A-Za-z]{10}/)?.[0];
     if (bvid) {
-      // Sin high_quality ni autoplay forzado para reducir pre-rolls en móvil
-      return `https://player.bilibili.com/player.html?bvid=${bvid}&page=1&autoplay=0`;
+      return `https://player.bilibili.com/player.html?bvid=${bvid}&page=1&high_quality=1&autoplay=1`;
     }
     const aid = u.match(/\/av(\d+)/)?.[1];
     return aid
-      ? `https://player.bilibili.com/player.html?aid=${aid}&page=1&autoplay=0`
+      ? `https://player.bilibili.com/player.html?aid=${aid}&page=1&high_quality=1&autoplay=1`
       : null;
   }
   if (video.platform === 'Youku') {
