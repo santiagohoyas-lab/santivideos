@@ -984,7 +984,7 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         r = requests.get(
             f"https://r.jina.ai/{target}",
             headers={"Accept": "text/plain", "X-Return-Format": "text"},
-            timeout=18,
+            timeout=30,
         )
         if r.status_code != 200:
             return results, fallback
@@ -1001,30 +1001,18 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
     def _collect_jina(sq: str) -> tuple[List[VideoResult], List[VideoResult]]:
         """Vía alternativa: lector externo r.jina.ai, que sí puede consultar Youku
         incluso cuando la IP del servidor (Render) está bloqueada por Youku."""
-        from concurrent.futures import ThreadPoolExecutor
-        results: List[VideoResult] = []
-        fallback: List[VideoResult] = []
-        with ThreadPoolExecutor(max_workers=2) as ex:
-            f_api = ex.submit(_collect_jina_api, sq)
-            f_html = ex.submit(_collect_jina_html, sq)
-            for fut in (f_api, f_html):
-                try:
-                    r_list, f_list = fut.result(timeout=20)
-                    for c in r_list:
-                        if c.url not in {x.url for x in results}:
-                            results.append(c)
-                    for c in f_list:
-                        if c.url not in {x.url for x in fallback}:
-                            fallback.append(c)
-                except Exception as e:
-                    logger.warning(f"Fallo vía lector externo Youku: {e}")
-        # Asegurar que todos los resultados relevantes estén también en la lista de retorno
-        seen_res = {c.url for c in results}
-        for c in fallback:
-            if c.url not in seen_res and _is_relevant_video(query, c.title, c.snippet):
-                results.append(c)
-                seen_res.add(c.url)
-        return results, fallback
+        # Priorizar la API JSON (muchos más resultados). Solo si falla, usar el HTML.
+        try:
+            results, fallback = _collect_jina_api(sq)
+            if fallback:
+                return results, fallback
+        except Exception as e:
+            logger.warning(f"Fallo API Youku vía lector externo: {e}")
+        try:
+            return _collect_jina_html(sq)
+        except Exception as e:
+            logger.warning(f"Fallo HTML Youku vía lector externo: {e}")
+            return [], []
 
     # Ejecutar SSR, API y lector externo en paralelo para reducir tiempo total de espera.
     ssr_results, ssr_fallback, ssr_has_more = [], [], False
@@ -1045,7 +1033,7 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
             except Exception:
                 api_results, api_fallback, api_has_more = [], [], False
             try:
-                jina_results, jina_fallback = fut_jina.result(timeout=26)
+                jina_results, jina_fallback = fut_jina.result(timeout=40)
             except Exception:
                 jina_results, jina_fallback = [], []
     except Exception:
