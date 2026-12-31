@@ -1088,6 +1088,36 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
     return final, has_more
 
 
+@app.get("/api/debug_youku")
+def debug_youku(query: str = Query(..., min_length=2)):
+    """Diagnóstico temporal para comprobar las fuentes de Youku en producción."""
+    import traceback
+    info = {}
+    for name, fn in [
+        ("ssr", lambda: _test_ssr(query)),
+    ]:
+        try:
+            info[name] = fn()
+        except Exception as e:
+            info[name] = {"error": str(e), "trace": traceback.format_exc()[-400:]}
+    return info
+
+
+def _test_ssr(query: str):
+    """Prueba directa de r.jina.ai API y HTML."""
+    out = {}
+    for label, url, fmt in [
+        ("api", f"https://r.jina.ai/https://search.youku.com/api/search?keyword={urllib.parse.quote(query)}&pg=1&ob=1", "text"),
+        ("html", f"https://r.jina.ai/https://so.youku.com/search/q_{urllib.parse.quote(query)}", "markdown"),
+    ]:
+        try:
+            r = requests.get(url, headers={"Accept": "text/plain", "X-Return-Format": fmt}, timeout=18)
+            out[label] = {"status": r.status_code, "len": len(r.text), "head": r.text[:200]}
+        except Exception as e:
+            out[label] = {"error": str(e)}
+    return out
+
+
 @app.get("/api/search", response_model=MagicSearchResponse)
 def search(
     query: str = Query(..., min_length=2),
