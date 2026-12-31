@@ -724,10 +724,12 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
         headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+            "Accept-Language": "es-ES,es;q=0.9,en;q=0.8,zh-CN;q=0.7",
+            "Referer": "https://so.youku.com/",
         }
         # Probar primero el endpoint de búsqueda web completa (más completo, trae videos que la API omite).
         for url in [
+            f"https://so.youku.com/search/q_{urllib.parse.quote(sq)}?searchfrom=1",
             f"https://so.youku.com/search/q_{urllib.parse.quote(sq)}",
             f"https://so.youku.com/search_video/q_{urllib.parse.quote(sq)}",
         ]:
@@ -736,54 +738,85 @@ def search_youku(query: str, lang: str = "es", limit: int = 20, page: int = 1) -
                 if r.status_code != 200:
                     continue
                 m = re.search(r"window\.__INITIAL_DATA__\s*=\s*", r.text)
-                if not m:
-                    continue
-                st = m.end()
-                depth = 0
-                in_str = False
-                esc = False
-                en = None
-                for i in range(st, len(r.text)):
-                    ch = r.text[i]
-                    if in_str:
-                        if esc:
-                            esc = False
-                        elif ch == "\\":
-                            esc = True
-                        elif ch == '"':
-                            in_str = False
-                    else:
-                        if ch == '"':
-                            in_str = True
-                        elif ch == '{':
-                            depth += 1
-                        elif ch == '}':
-                            depth -= 1
-                            if depth == 0:
-                                en = i + 1
-                                break
-                if not en:
-                    continue
-                data = json.loads(r.text[st:en])
-                _collect_from_initial_data(data, results, fallback_candidates, seen_urls)
-                # Check if SSR data has pagination info
-                # Youku SSR often has a pager object
-                def _check_pager(obj):
-                    nonlocal has_more
-                    if isinstance(obj, dict):
-                        if "pager" in obj:
-                            pager = obj["pager"]
-                            if isinstance(pager, dict):
-                                cur = pager.get("curPage") or pager.get("page")
-                                total = pager.get("totalPage") or pager.get("pages")
-                                if cur and total and int(cur) < int(total):
-                                    has_more = True
-                        for v in obj.values():
-                            _check_pager(v)
-                    elif isinstance(obj, list):
-                        for v in obj:
-                            _check_pager(v)
-                _check_pager(data)
+                if m:
+                    st = m.end()
+                    depth = 0
+                    in_str = False
+                    esc = False
+                    en = None
+                    for i in range(st, len(r.text)):
+                        ch = r.text[i]
+                        if in_str:
+                            if esc:
+                                esc = False
+                            elif ch == "\\":
+                                esc = True
+                            elif ch == '"':
+                                in_str = False
+                        else:
+                            if ch == '"':
+                                in_str = True
+                            elif ch == '{':
+                                depth += 1
+                            elif ch == '}':
+                                depth -= 1
+                                if depth == 0:
+                                    en = i + 1
+                                    break
+                    if en:
+                        data = json.loads(r.text[st:en])
+                        _collect_from_initial_data(data, results, fallback_candidates, seen_urls)
+                        # Check if SSR data has pagination info
+                        def _check_pager(obj):
+                            nonlocal has_more
+                            if isinstance(obj, dict):
+                                if "pager" in obj:
+                                    pager = obj["pager"]
+                                    if isinstance(pager, dict):
+                                        cur = pager.get("curPage") or pager.get("page")
+                                        total = pager.get("totalPage") or pager.get("pages")
+                                        if cur and total and int(cur) < int(total):
+                                            has_more = True
+                                for v in obj.values():
+                                    _check_pager(v)
+                            elif isinstance(obj, list):
+                                for v in obj:
+                                    _check_pager(v)
+                        _check_pager(data)
+
+                # Fallback: extraer IDs de video directamente del HTML (por si __INITIAL_DATA__ falta o está bloqueado)
+                if not results and not fallback_candidates:
+                    # Buscar patrones de video id en el HTML crudo
+                    raw_ids = re.findall(r'"videoId"\s*:\s*"([A-Za-z0-9=+/]{10,})"', r.text)
+                    raw_titles = re.findall(r'"displayName"\s*:\s*"([^"]{2,120})"', r.text)
+                    # Emparejar por orden aproximado
+                    for idx, vid in enumerate(raw_ids):
+                        if not _is_valid_youku_vid(vid):
+                            continue
+                        video_url = f"https://v.youku.com/v_show/id_{vid}.html"
+                        if video_url in seen_urls:
+                            continue
+                        seen_urls.add(video_url)
+                        title = clean_text(raw_titles[idx]) if idx < len(raw_titles) else f"Video Youku {vid[:8]}"
+                        cand = _make_candidate(vid, title, "Video en Youku", None, None)
+                        if cand:
+                            fallback_candidates.append(cand)
+                            if _is_relevant_video(sq, cand.title, cand.snippet):
+                                results.append(cand)
+
+                    # Último recurso: buscar enlaces v_show en el HTML
+                    if not results and not fallback_candidates:
+                        for vid in re.findall(r'v_show/id_([A-Za-z0-9=+/]{10,})', r.text):
+                            if not _is_valid_youku_vid(vid):
+                                continue
+                            video_url = f"https://v.youku.com/v_show/id_{vid}.html"
+                            if video_url in seen_urls:
+                                continue
+                            seen_urls.add(video_url)
+                            cand = _make_candidate(vid, f"Resultado Youku: {sq}", "Video en Youku", None, None)
+                            if cand:
+                                fallback_candidates.append(cand)
+
                 if results or fallback_candidates:
                     break
             except Exception:
