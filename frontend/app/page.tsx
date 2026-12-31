@@ -21,11 +21,6 @@ interface SearchResponse {
   has_more: boolean;
 }
 
-interface YoukuData {
-  videos: VideoResult[];
-  has_more: boolean;
-}
-
 type PlatformFilter = 'all' | 'youtube' | 'bilibili' | 'youku';
 
 const PLATFORM_OPTIONS: { value: PlatformFilter; label: string }[] = [
@@ -34,6 +29,24 @@ const PLATFORM_OPTIONS: { value: PlatformFilter; label: string }[] = [
   { value: 'bilibili', label: 'Bilibili' },
   { value: 'youku', label: 'Youku' },
 ];
+
+function platformColor(p: string): string {
+  if (p === 'YouTube') return '#FF0000';
+  if (p === 'Bilibili') return '#00A0E9';
+  return '#0066FF';
+}
+
+function PlatformBadge({ platform }: { platform: string }) {
+  const color = platformColor(platform);
+  return (
+    <span
+      className="rounded-md px-2 py-1 text-xs font-semibold shadow"
+      style={{ backgroundColor: color, color: '#fff', textTransform: 'uppercase' }}
+    >
+      {platform}
+    </span>
+  );
+}
 
 export default function Home() {
   const [query, setQuery] = useState('');
@@ -56,9 +69,6 @@ export default function Home() {
     setLoadingYouku(false);
     setError(null);
     setResults(null);
-
-    // Cache-busting parameter to prevent browser caching
-    const cacheBust = `_=${Date.now()}`;
 
     if (p === 'all') {
       try {
@@ -135,177 +145,180 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-950 via-purple-950 to-slate-900 text-slate-100 p-6 md:p-10">
-      <main className="max-w-6xl mx-auto">
-        <div className="text-center mb-10">
-          <h1 className="text-4xl md:text-5xl font-extrabold tracking-tight mb-4 bg-gradient-to-r from-amber-300 to-purple-300 bg-clip-text text-transparent">
-            Buscador de Magia & Cartomagia
-          </h1>
-          <p className="text-slate-400 text-lg max-w-2xl mx-auto">
-            Busca técnicas en YouTube, Bilibili y Youku.
-          </p>
+    <div className="min-h-screen bg-[#0f0f0f] text-[#f1f1f1]" style={{ fontFamily: 'Roboto, Arial, sans-serif' }}>
+      {/* Barra superior estilo YouTube */}
+      <header className="sticky top-0 z-10 bg-[#0f0f0f] border-b border-[#303030]">
+        <div className="flex items-center justify-between px-4 md:px-6 h-14">
+          <a href="#" className="flex items-center gap-2 text-white">
+            <span className="text-2xl font-extrabold tracking-tight text-red-500">
+              MagicSearch
+            </span>
+            <span className="text-xs text-[#aaa]">| Magia & Cartomagia</span>
+          </a>
+          <div className="hidden md:flex items-center gap-4">
+            <span className="text-xs text-[#aaa]">YouTube · Bilibili · Youku</span>
+          </div>
         </div>
+      </header>
 
-        <div className="mb-8 space-y-4 rounded-2xl border border-slate-700/50 bg-slate-800/40 p-4 shadow-2xl backdrop-blur">
-          <div className="flex gap-3">
+      {/* Barra de búsqueda */}
+      <div className="max-w-3xl mx-auto px-4 pt-8 pb-6">
+        <div className="flex flex-col gap-4">
+          <div className="flex items-center gap-0">
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ej: doble lift, empalme, ambiciosa..."
-              className="flex-1 bg-slate-900/40 border border-slate-700/50 rounded-xl px-4 py-3 text-lg focus:outline-none focus:border-amber-400/60 text-slate-100 placeholder-slate-500"
+              placeholder="Busca magia: doble lift, empalme, cambio..."
+              className="flex-1 bg-[#121212] border border-[#303030] rounded-l-full px-5 py-3 text-base md:text-lg focus:outline-none focus:border-amber-400/70 text-white placeholder-[#aaa]"
             />
             <button
               onClick={handleSearch}
               disabled={loading}
-              className="bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold px-8 py-3 rounded-xl transition-all shadow-lg disabled:opacity-50"
+              className="bg-[#303030] hover:bg-[#3c3c3c] disabled:opacity-50 text-white px-6 py-3 rounded-r-full border-l border-[#303030] flex items-center gap-2 transition-colors"
+              style={{ minWidth: '110px' }}
             >
               {loading ? 'Buscando...' : 'Buscar'}
             </button>
           </div>
 
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-slate-400 mr-1">Plataforma:</span>
-              {PLATFORM_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  onClick={() => {
-                    setPlatform(opt.value);
-                  }}
-                  className={`rounded-full px-3 py-1.5 text-sm border transition-colors ${
-                    platform === opt.value
-                      ? 'bg-amber-500 text-slate-950 border-amber-400 font-semibold'
-                      : 'bg-slate-900/40 text-slate-300 border-slate-700 hover:border-slate-500'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
+          {/* Filtros de plataforma estilo YouTube (píldoras) */}
+          <div className="flex flex-wrap gap-2">
+            {PLATFORM_OPTIONS.map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => {
+                  setPlatform(opt.value);
+                  if (query.trim()) handleSearch();
+                }}
+                className="px-4 py-1.5 text-sm rounded-full transition-colors"
+                style={{
+                  backgroundColor: platform === opt.value ? '#f1f1f1' : '#272727',
+                  color: platform === opt.value ? '#0f0f0f' : '#f1f1f1',
+                  fontWeight: platform === opt.value ? 600 : 400,
+                  border: '1px solid transparent',
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
+      </div>
 
+      {/* Contenido */}
+      <main className="max-w-6xl mx-auto px-4 pb-16">
         {error && (
-          <div className="mb-8 rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-red-200">
+          <div className="mb-6 rounded-lg bg-[#1a1a1a] border border-[#666] px-4 py-3 text-sm text-red-300">
             {error}
           </div>
         )}
 
         {loading && !results && (
-          <div className="text-slate-300 bg-slate-900/40 border border-slate-700/40 rounded-xl p-4">
-            Buscando resultados...
-            {platform === 'all' && <span className="text-slate-400"> (Youku puede tardar un poco más y se cargará aparte)</span>}
+          <div className="text-center py-12 text-[#aaa]">
+            {platform === 'all' ? 'Buscando en YouTube, Bilibili y Youku...' : 'Buscando...'}
           </div>
         )}
 
         {results && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-700/50 pb-4">
+          <>
+            {/* Resultados header */}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-6">
               <div>
-                <p className="text-sm text-slate-400">Resultados para</p>
-                <h2 className="text-2xl font-semibold text-slate-100">“{results.query}”</h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Plataforma: {labelForPlatform(results.platform)}
+                <p className="text-sm text-[#aaa]">Resultados para</p>
+                <h2 className="text-xl font-semibold text-white">“{results.query}”</h2>
+                <p className="text-xs text-[#aaa] mt-1">
+                  Plataforma: {results.platform === 'all' ? 'Todas' : results.platform}
+                  {loadingYouku && ' · Cargando Youku...'}
                 </p>
-                {loadingYouku && (
-                  <p className="mt-2 text-xs text-amber-300/90">Cargando resultados de Youku...</p>
-                )}
               </div>
-              <p className="text-sm text-slate-400">{results.videos.length} videos encontrados</p>
+              <p className="text-sm text-[#aaa]">{results.videos.length} videos encontrados</p>
             </div>
 
             {results.videos.length === 0 ? (
-              <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-6 text-slate-400">
+              <div className="py-12 text-center text-[#aaa] bg-[#121212] rounded-lg">
                 No se encontraron videos para esta búsqueda.
               </div>
             ) : (
-              <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-x-4 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {results.videos.map((video, i) => (
                   <a
                     key={`${video.platform}-${video.url}-${i}`}
                     href={video.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="group overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-800/60 hover:border-amber-400/60 hover:bg-slate-800 transition-all shadow-lg"
+                    className="group block"
                   >
-                    <div className="relative aspect-video bg-slate-900 overflow-hidden">
+                    {/* Miniatura estilo YouTube */}
+                    <div className="relative overflow-hidden rounded-lg bg-[#0f0f0f] aspect-video">
                       {video.thumbnail ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={video.thumbnail}
                           alt={video.title}
-                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                           loading="lazy"
                           referrerPolicy="no-referrer"
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center text-slate-500">
+                        <div className="flex h-full w-full items-center justify-center bg-[#272727] text-[#888] text-sm">
                           Sin vista previa
                         </div>
                       )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent pointer-events-none" />
-                      <div className="absolute top-3 left-3">
-                        <PlatformBadge platform={video.platform} />
-                      </div>
+                      {/* Gradiente inferior para legibilidad */}
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent pointer-events-none" />
+                      {/* Badge de duración abajo a la derecha */}
                       {video.duration && (
                         <div className="absolute bottom-2 right-2 rounded bg-black/80 px-1.5 py-0.5 text-xs font-semibold text-white tracking-wide">
                           {video.duration}
                         </div>
                       )}
                     </div>
-                    <div className="p-4">
-                      <h3 className="font-semibold text-slate-100 leading-snug group-hover:text-amber-300 transition-colors line-clamp-2">
-                        {video.title}
-                      </h3>
-                      <p className="mt-2 text-sm text-slate-400 line-clamp-2">{video.snippet || 'Ver video'}</p>
-                      <p className="mt-3 text-xs text-slate-500 break-all line-clamp-1">{video.url}</p>
+
+                    {/* Título y meta */}
+                    <div className="mt-3 flex gap-3">
+                      {/* Avatar/icono de plataforma */}
+                      <div
+                        className="flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold"
+                        style={{ backgroundColor: platformColor(video.platform), color: '#fff' }}
+                      >
+                        {video.platform[0]?.toUpperCase() || 'M'}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <h3 className="font-semibold text-white text-sm leading-5 line-clamp-2 group-hover:text-[#ffb900] transition-colors">
+                          {video.title}
+                        </h3>
+                        <p className="text-xs text-[#aaa] mt-1">{video.platform}</p>
+                        {video.snippet && (
+                          <p className="text-xs text-[#aaa] mt-1 line-clamp-1">{video.snippet}</p>
+                        )}
+                      </div>
                     </div>
                   </a>
                 ))}
               </div>
             )}
+          </>
+        )}
+
+        {/* Estado vacío inicial */}
+        {!loading && !results && !error && (
+          <div className="py-16 text-center text-[#aaa]">
+            <p className="text-4xl mb-4">🔮</p>
+            <h3 className="text-lg font-semibold text-white mb-2">Busca tu truco de magia</h3>
+            <p className="text-sm">
+              Términos como &ldquo;forzaje&rdquo;, &ldquo;double lift&rdquo; o &ldquo;empalme&rdquo; devuelven
+              tutoriales de YouTube, Bilibili y Youku.
+            </p>
           </div>
         )}
       </main>
+
+      {/* Footer */}
+      <footer className="py-6 text-center text-xs text-[#777] border-t border-[#303030]">
+        Buscador de magia &amp; cartomagia · YouTube · Bilibili · Youku
+      </footer>
     </div>
-  );
-}
-
-function getPageNumbers(current: number, hasMore: boolean) {
-  const start = Math.max(1, current - 2);
-  const end = current + (hasMore ? 2 : 0);
-  const pages: number[] = [];
-  for (let i = start; i <= end; i++) pages.push(i);
-  if (!pages.includes(1)) pages.unshift(1);
-  return Array.from(new Set(pages)).sort((a, b) => a - b);
-}
-
-function labelForPlatform(platform: string) {
-  switch (platform) {
-    case 'youtube':
-      return 'YouTube';
-    case 'bilibili':
-      return 'Bilibili';
-    case 'youku':
-      return 'Youku';
-    default:
-      return 'Todas';
-  }
-}
-
-function PlatformBadge({ platform }: { platform: string }) {
-  const styles: Record<string, string> = {
-    YouTube: 'bg-red-600/90 text-white',
-    Bilibili: 'bg-sky-500/90 text-white',
-    Youku: 'bg-blue-600/90 text-white',
-  };
-  const cls = styles[platform] || 'bg-slate-700/90 text-white';
-  return (
-    <span className={`rounded-md px-2 py-1 text-xs font-semibold shadow ${cls}`}>
-      {platform}
-    </span>
   );
 }
